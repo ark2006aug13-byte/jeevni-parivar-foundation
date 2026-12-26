@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="same-origin">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="theme-color" content="#14281d">
+  <title>Staff Workspace · Jeevni Parivar Foundation</title>
+  <link rel="stylesheet" href="/admin/admin.css">
+  <script type="module" src="/admin/admin.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <div id="boot" class="boot"><span class="spinner" aria-hidden="true"></span><p>Opening staff workspace…</p></div>
+  <main id="login" class="login-page" hidden>
+    <section class="login-brand">
+      <a class="brand brand-light" href="/" aria-label="Jeevni Parivar Foundation public website"><span class="brand-mark" aria-hidden="true">J</span><span>Jeevni Parivar<small>FOUNDATION</small></span></a>
+      <div class="login-hero"><div class="login-art" aria-hidden="true"><span></span><span></span><span></span></div><p class="eyebrow">Staff workspace</p><h1>Good work.<br>Better together.</h1><p>Manage the information, opportunities and community work that make the Foundation's mission possible.</p></div>
+      <span class="login-footer">Jaha Jeevan, Wahan Jeevni.</span>
+    </section>
+    <section class="login-panel"><div class="login-inner"><a class="back-link" href="/">← Public website</a><h2>Welcome back</h2><p>Sign in with your authorised staff account.</p><form id="loginForm" class="form-stack"><label for="loginEmail">Email address</label><input id="loginEmail" type="email" name="email" autocomplete="username" placeholder="name@example.org" required><label for="loginPassword">Password</label><div class="password-wrap"><input id="loginPassword" type="password" name="password" autocomplete="current-password" required><button class="text-button" id="showPassword" type="button" aria-label="Show password">Show</button></div><p id="loginError" class="form-error" role="alert" hidden></p><button class="button primary login-submit" type="submit">Sign in <span aria-hidden="true">→</span></button></form><p class="staff-note">Staff access only. If you need an account, contact your Foundation administrator.</p></div></section>
+  </main>
+  <div id="app" class="app" hidden>
+    <aside class="sidebar" aria-label="Workspace navigation" id="sidebar"><a class="brand" href="#overview"><span class="brand-mark" aria-hidden="true">J</span><span>Jeevni Parivar<small>FOUNDATION</small></span></a><div class="workspace-label">STAFF WORKSPACE</div><nav id="navigation"></nav><div class="sidebar-bottom"><a href="/" target="_blank" rel="noopener" class="nav-link public-link" id="publicLink">View public website <span aria-hidden="true">↗</span></a><p>Jeevni Parivar Foundation</p></div></aside>
+    <button id="mobileBackdrop" class="mobile-backdrop" aria-label="Close navigation" hidden></button>
+    <div class="workspace">
+      <header class="topbar"><div class="header-left"><button class="icon-button menu-toggle" id="menuToggle" aria-label="Open navigation" aria-expanded="false" aria-controls="sidebar">☰</button><span class="breadcrumb">Workspace <span> / </span><strong id="crumb">Overview</strong></span></div><div class="header-right"><span class="user-info"><span id="avatar" class="avatar" aria-hidden="true">J</span><span><strong id="userName">Staff member</strong><small id="userRole">Staff</small></span></span><button class="button subtle logout" id="logout">Sign out</button></div></header>
+      <main id="main" class="main" tabindex="-1"><div id="content"></div></main>
+      <footer class="workspace-footer"><span>Jeevni Parivar Foundation · Staff tools</span><a href="/" target="_blank" rel="noopener">Open website ↗</a></footer>
+    </div>
+  </div>
+  <dialog id="editor" aria-labelledby="editorTitle" aria-describedby="editorSubtitle"><div class="dialog-head"><div><h2 id="editorTitle">Edit record</h2><p id="editorSubtitle"></p></div><button class="icon-button" id="editorClose" type="button" aria-label="Close editor">×</button></div><form id="editorForm"><div id="editorBody" class="dialog-body"></div><p id="editorError" class="form-error dialog-error" role="alert" hidden></p><div class="dialog-footer"><button id="cancelEditor" class="button subtle" type="button">Cancel</button><button class="button secondary" id="saveAndNext" type="button" hidden>Save &amp; next unread</button><button class="button primary" id="saveRecord" type="submit">Save changes</button></div></form></dialog>
+  <dialog id="confirm" aria-labelledby="confirmTitle" aria-describedby="confirmMessage"><div class="dialog-head"><h2 id="confirmTitle">Confirm action</h2><button id="confirmClose" class="icon-button" aria-label="Cancel action" type="button">×</button></div><div class="dialog-body"><p id="confirmMessage"></p></div><div class="dialog-footer"><button class="button subtle" id="confirmCancel" type="button">Cancel</button><button class="button danger" id="confirmAction" type="button">Delete</button></div></dialog>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <noscript><p class="no-script">The staff dashboard requires JavaScript. Enable it in your browser and reload this page.</p></noscript>
+</body>
+</html>

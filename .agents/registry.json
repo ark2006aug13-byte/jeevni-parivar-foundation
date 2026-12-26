@@ -1,0 +1,137 @@
+{
+  "version": "1.0.0",
+  "project": "Jeevni Parivar Foundation",
+  "headAgent": {
+    "id": "jpf-head-analyzer",
+    "name": "Head Website Analyzer & Orchestrator",
+    "skillPath": ".agents/skills/jpf-head-analyzer/SKILL.md",
+    "memoryPath": ".agents/memory/head-analyzer.md",
+    "status": "active"
+  },
+  "specialists": [
+    {
+      "id": "jpf-ui-ux-designer",
+      "name": "UI/UX, Accessibility & Assets Specialist",
+      "group": "Frontend",
+      "skillPath": ".agents/skills/jpf-ui-ux-designer/SKILL.md",
+      "memoryPath": ".agents/memory/ui-ux-designer.md",
+      "ownedPaths": [
+        "public/site.css",
+        "public/index.html",
+        "public/public-hero.jpg",
+        "public/media/*",
+        "public/js/i18n.js"
+      ],
+      "canSplitInto": ["jpf-seo-meta", "jpf-i18n-localization"],
+      "status": "active"
+    },
+    {
+      "id": "jpf-frontend-views",
+      "name": "Public Routes, Forms & Interactive Views Specialist",
+      "group": "Frontend",
+      "skillPath": ".agents/skills/jpf-frontend-views/SKILL.md",
+      "memoryPath": ".agents/memory/frontend-views.md",
+      "ownedPaths": [
+        "public/site.js",
+        "public/js/main.js",
+        "public/js/state.js",
+        "public/js/api.js",
+        "public/js/utils.js",
+        "public/js/router.js",
+        "public/js/forms.js",
+        "public/js/dialogs.js",
+        "public/js/views/*"
+      ],
+      "canSplitInto": ["jpf-rescue-portal", "jpf-donor-experience"],
+      "status": "active"
+    },
+    {
+      "id": "jpf-admin-ops",
+      "name": "Admin Dashboard & Operations UX Specialist",
+      "group": "Admin Panel",
+      "skillPath": ".agents/skills/jpf-admin-ops/SKILL.md",
+      "memoryPath": ".agents/memory/admin-ops.md",
+      "ownedPaths": [
+        "admin/index.html",
+        "admin/admin.css",
+        "admin/admin.js",
+        "admin/js/*"
+      ],
+      "canSplitInto": ["jpf-admin-analytics", "jpf-admin-inbox"],
+      "status": "active"
+    },
+    {
+      "id": "jpf-backend-api",
+      "name": "Backend Routes, Validators & Domain API Specialist",
+      "group": "Backend",
+      "skillPath": ".agents/skills/jpf-backend-api/SKILL.md",
+      "memoryPath": ".agents/memory/backend-api.md",
+      "ownedPaths": [
+        "server.mjs",
+        "src/server/app.mjs",
+        "src/server/utils/http.mjs",
+        "src/server/routes/*",
+        "src/server/validators/*"
+      ],
+      "canSplitInto": ["jpf-public-api", "jpf-admin-api"],
+      "status": "active"
+    },
+    {
+      "id": "jpf-backend-security",
+      "name": "Security, Auth, Uploads, Exports & Receipts Specialist",
+      "group": "Backend",
+      "skillPath": ".agents/skills/jpf-backend-security/SKILL.md",
+      "memoryPath": ".agents/memory/backend-security.md",
+      "ownedPaths": [
+        "src/server/middleware/*",
+        "src/server/services/*"
+      ],
+      "canSplitInto": ["jpf-notifications-worker", "jpf-payments-compliance"],
+      "status": "active"
+    },
+    {
+      "id": "jpf-database-architect",
+      "name": "SQLite Schema, Migrations, Indexes & Backup Specialist",
+      "group": "Database",
+      "skillPath": ".agents/skills/jpf-database-architect/SKILL.md",
+      "memoryPath": ".agents/memory/database-architect.md",
+      "ownedPaths": [
+        "db.mjs",
+        "data/*"
+      ],
+      "canSplitInto": ["jpf-db-migrations", "jpf-db-search-analytics"],
+      "status": "active"
+    },
+    {
+      "id": "jpf-qa-verifier",
+      "name": "Automated Testing, Smoke & Health Verification Specialist",
+      "group": "QA",
+      "skillPath": ".agents/skills/jpf-qa-verifier/SKILL.md",
+      "memoryPath": ".agents/memory/qa-verifier.md",
+      "ownedPaths": [
+        "test/*",
+        "backend-smoke.mjs",
+        "package.json"
+      ],
+      "canSplitInto": ["jpf-browser-e2e", "jpf-security-auditor"],
+      "status": "active"
+    },
+    {
+      "id": "jpf-devops-deploy",
+      "name": "DevOps, GitHub, Supabase, Railway & Vercel Deployment Specialist",
+      "group": "DevOps",
+      "skillPath": ".agents/skills/jpf-devops-deploy/SKILL.md",
+      "memoryPath": ".agents/memory/devops-deploy.md",
+      "ownedPaths": [
+        "railway.json",
+        "Dockerfile",
+        ".gitignore",
+        ".env.example",
+        "supabase/migrations/*",
+        ".github/*"
+      ],
+      "canSplitInto": ["jpf-ci-cd", "jpf-cloud-observability"],
+      "status": "active"
+    }
+  ]
+}
