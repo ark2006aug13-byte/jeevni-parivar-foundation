@@ -1,3 +1,9 @@
 {
-  "$schema": "https://openapi.vercel.sh/vercel.json"
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "server.mjs": {
+      "maxDuration": 30,
+      "includeFiles": "{admin/**,public/**}"
+    }
+  }
 }
