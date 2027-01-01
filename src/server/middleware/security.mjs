@@ -54,7 +54,12 @@ export function hostAllowed(host) {
     for (const v of [process.env.VERCEL_URL, process.env.VERCEL_BRANCH_URL, process.env.VERCEL_PROJECT_PRODUCTION_URL]) {
       if (v) allowed.push(v.toLowerCase());
     }
-    allowed.push('jeevniparivarfoundation.org', 'www.jeevniparivarfoundation.org');
+    allowed.push(
+      'jeevniparivarfoundation.org',
+      'www.jeevniparivarfoundation.org',
+      'jeevni-parivar-foundation.vercel.app',
+      'jeevni-parivar-foundation-ark2006aug13-bytes-projects.vercel.app'
+    );
   }
 
   if (!allowed.length) {
