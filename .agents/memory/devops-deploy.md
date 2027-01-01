@@ -19,3 +19,15 @@
   - `004_sync_v4_to_v9.sql` uses idempotent `ADD COLUMN IF NOT EXISTS`, `CREATE TABLE IF NOT EXISTS`, `CREATE INDEX IF NOT EXISTS`, `ON CONFLICT (id) DO NOTHING`, PL/pgSQL triggers, and enables RLS on all 14 new tables (with public read-only policy only for enabled `featured_event`).
   - `.github/workflows/ci.yml` runs on `push` and `pull_request` to `main` with Node.js 24, executing `npm run check`, `npm test`, `npm run test:backend`, and `npm run test:restore`.
 - **Open Risks/Next Steps**: `004_sync_v4_to_v9.sql` is ready to apply to Supabase (`oueplyykbmlvalobpqdw`) via `supabase_mcp`.
+
+
+### 2027-01-01 — Vercel Production Deployment, Neon Postgres & Custom Domain Wiring
+- **Task**: Deployed `jeevni-parivar-foundation` from GitHub `main` to Vercel (`prj_6kp6mKXpu27oEP4XoATJGRuJrBuK`, team `team_DhKiqs5JMlaG9WvwTDeLhKcx`), provisioned managed Postgres, configured production env vars, and attached `jeevniparivarfoundation.org`.
+- **Files Changed**: `vercel.json`, `package.json`.
+- **Key Decisions**:
+  - Set `vercel.json` `functions["server.mjs"]` with `maxDuration: 30` and `includeFiles: "{admin/**,public/**}"` because Vercel builds `server.mjs` as the root entrypoint directly (rewrites to `api/index.mjs` were avoided so `/api/*` and static routes stay unified).
+  - Provisioned free Neon Postgres `jpf-postgres` (`store_mBzIiLeTbFvbDb2w`, `region=sin1`, `plan=free_v3`) linked to the Vercel project.
+  - Set `production` and `preview` environment variables (`JPF_ADMIN_EMAIL`, `JPF_ADMIN_PASSWORD`, `JPF_SECURE_COOKIE=1`, `JPF_TRUST_PROXY=1`, `JPF_ALLOWED_HOSTS` including `jeevniparivarfoundation.org`, `www.jeevniparivarfoundation.org`, `jeevni-parivar-foundation.vercel.app`, and team alias).
+  - Attached and verified `jeevniparivarfoundation.org` and `www.jeevniparivarfoundation.org` (`308` redirect to apex) on the project.
+  - Verified live production E2E on `https://jeevni-parivar-foundation.vercel.app` (static assets, `/health`, `/ready`, `/api/public`, enquiry submit -> admin login -> Neon Postgres read -> enquiry delete cleanup -> logout).
+- **Open Risks/Next Steps**: `get_domain_config` shows external Hostinger nameservers (`lunar.dns-parking.com`, `solar.dns-parking.com`) still pointing `A` to `2.57.91.91` (`misconfigured: true`); the domain owner must update DNS at Hostinger (`@` A `216.198.79.1` / `64.29.17.1`, `www` CNAME `6ffa093733f49d82.vercel-dns-017.com.`) for `jeevniparivarfoundation.org` to resolve to Vercel and provision SSL.

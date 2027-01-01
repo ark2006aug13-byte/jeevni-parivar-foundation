@@ -28,3 +28,12 @@
 - Added `PATCH /api/admin/profile`, `GET/POST /api/admin/notifications*`, `ETag`/`304` on `/api/public`, `JPF_TRUST_PROXY=1` rate limiting, and `POST /api/rescue-reports` photo upload.
 - Upgraded Admin Panel (self-service password, outbox viewer/retry, `#filterEvent`, `#filterUrgency`, 80G donation fields, campaign progress bars, Print Roster, `askConfirm()`) and Public Frontend (rescue photo upload, campaign progress cards, search indexing, removed unused `public-hero.png`).
 - Verified `npm run check` (73 files), `npm test` (51/51), `npm run test:backend`, and `npm run test:restore` all passing.
+
+
+### 2027-01-01 — Full-Stack Vercel Deployment, Neon Postgres & Custom Domain Integration
+- **Task**: Coordinated `jpf-database-architect`, `jpf-backend-api`, `jpf-backend-security`, and `jpf-devops-deploy` to deploy `jeevni-parivar-foundation` from GitHub to Vercel, provision free Neon Postgres, configure admin auth & security env vars, and attach `jeevniparivarfoundation.org`.
+- **Synthesis & Verification**:
+  - Production deployment `dpl_8anuo7y6gCMCbhBiAYAKQQs9ijpd` (commit `d081cc4`) reached `READY` on `https://jeevni-parivar-foundation.vercel.app`.
+  - Live E2E verified static public/admin bundles, `/health`, `/ready`, `/api/public` (`donationsEnabled: false`), `POST /api/enquiries` persistence to Neon Postgres, admin login + dashboard endpoints, temporary test record cleanup, and logout.
+  - Custom domains `jeevniparivarfoundation.org` and `www.jeevniparivarfoundation.org` (`308` redirect) are verified on the Vercel project; Hostinger DNS records still point to `2.57.91.91` and require user DNS update.
+- **Agent Memories Updated**: `devops-deploy.md`, `database-architect.md`, `backend-api.md`, `backend-security.md`, `head-analyzer.md`.

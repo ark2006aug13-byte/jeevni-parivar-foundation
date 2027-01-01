@@ -17,3 +17,13 @@
   - Extracted shared `detectUpload`, `parseMultipartForm`, and `parseMultipartUpload` into `src/server/utils/upload.mjs` so both admin media uploads and public rescue photo uploads share identical magic-byte validation.
   - Preserved private-by-default access on `rescue_cases.image_url` (`/uploads/` restricted to `admin`/`coordinator` with `Cache-Control: no-store`).
 - **Open Risks/Next Steps**: None; all 51 tests and `test:backend` pass.
+
+
+### 2027-01-01 — Vercel Host Allowlist, Proxy Trust & HTTPS Session Cookie Hardening
+- **Task**: Updated host, origin, and cookie security middleware for Vercel deployments and custom domain `jeevniparivarfoundation.org`.
+- **Files Changed**: `src/server/middleware/security.mjs`, `src/server/middleware/auth.mjs`.
+- **Key Decisions**:
+  - Extended `hostAllowed()` and origin checks for `VERCEL=1`, `jeevniparivarfoundation.org`, `www.jeevniparivarfoundation.org`, and configured `JPF_ALLOWED_HOSTS`.
+  - Ensured HTTPS `Secure` cookies (`JPF_SECURE_COOKIE=1`) and proxy IP extraction (`JPF_TRUST_PROXY=1`) work cleanly behind Vercel's edge proxy.
+  - Verified admin cookie auth + CSRF token + origin validation live on `https://jeevni-parivar-foundation.vercel.app`.
+- **Open Risks/Next Steps**: Advise owner to rotate the initial bootstrap admin password (`JPF_ADMIN_PASSWORD` / in-app profile) after first login; once Hostinger DNS points to Vercel, confirm `jeevniparivarfoundation.org` TLS + cookie domain behavior.

@@ -17,3 +17,13 @@
   - Added strong `ETag` (`hash(payload).slice(0, 32)`) and `304 Not Modified` handling with `Cache-Control: public, max-age=0, must-revalidate` on `GET /api/public`.
   - Extended `POST /api/rescue-reports` to accept `multipart/form-data` or JSON base64 `photo` (PNG/JPEG/WEBP, max 5 MB), storing into `UPLOAD_DIR` + `uploads` and setting `rescue_cases.image_url` while keeping JSON-only submissions identical.
 - **Open Risks/Next Steps**: None; all 51 tests and `test:backend` pass.
+
+
+### 2027-01-01 — Async DB Conversion & Serverless Static/Upload Serving
+- **Task**: Converted HTTP routing and backend domain/service modules to async/await for dual-engine DB compatibility and verified Vercel production request paths.
+- **Files Changed**: `server.mjs`, `src/server/app.mjs`, `src/server/routes/public.mjs`, `src/server/routes/admin.mjs`, `src/server/validators/content.mjs`, `src/server/services/*`.
+- **Key Decisions**:
+  - Converted all DB-calling route handlers, validators, and background/export helpers to `await` async `db.mjs` methods.
+  - Updated `/uploads/` handling in `src/server/app.mjs` to stream from database-backed upload storage when running on Postgres.
+  - Verified live Vercel routes (`/`, `/admin/`, `/health`, `/ready`, `/api/public`, `POST /api/enquiries`, admin login/overview/analytics/users/enquiries/delete/logout).
+- **Open Risks/Next Steps**: Email delivery (`POST /api/enquiries`) logs/reports that email delivery is not configured until SMTP credentials are supplied; no blocking API issues.
