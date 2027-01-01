@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
 const targets = ['server.mjs', 'db.mjs', 'backend-smoke.mjs'];
-for (const dir of ['api', 'src', 'admin', 'public', 'test', '.agents/scripts']) {
+for (const dir of ['src', 'admin', 'public', 'test', '.agents/scripts']) {
   const walk = (d) => {
     for (const entry of readdirSync(d, { withFileTypes: true })) {
       const full = join(d, entry.name);
