@@ -1005,6 +1005,18 @@ export const publicUser = ({ id, name, email, role, active }) => ({
 export function convertRow(row) {
   if (!row) return row;
   const out = { ...row };
+  if ('instagramurl' in out && !('instagramUrl' in out)) {
+    out.instagramUrl = out.instagramurl;
+    delete out.instagramurl;
+  }
+  if ('instagramreelurl' in out && !('instagramReelUrl' in out)) {
+    out.instagramReelUrl = out.instagramreelurl;
+    delete out.instagramreelurl;
+  }
+  if ('donationsenabled' in out && !('donationsEnabled' in out)) {
+    out.donationsEnabled = out.donationsenabled;
+    delete out.donationsenabled;
+  }
   for (const key of ['published', 'consent_confirmed', 'consent', 'active', 'donationsEnabled', 'image_consent_confirmed']) {
     if (key in out) out[key] = !!out[key];
   }
