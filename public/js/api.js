@@ -20,25 +20,25 @@ export async function loadPublicData() {
     for (const key of listKeys) {
       state.data[key] = Array.isArray(payload[key]) ? payload[key] : [];
     }
+    state.data.featuredEvent = payload.featuredEvent && typeof payload.featuredEvent === 'object' && !Array.isArray(payload.featuredEvent)
+      ? payload.featuredEvent : null;
+    state.data.homepage = payload.homepage && typeof payload.homepage === 'object' && !Array.isArray(payload.homepage)
+      ? payload.homepage : null;
     if (!state.data.programs.length) {
       state.data.programs = basePrograms.map((p) => ({ ...p, local: true }));
     }
     state.connected = true;
   } catch {
     state.connected = false;
+    state.data.featuredEvent = null;
+    state.data.homepage = null;
   } finally {
     state.loadFinished = true;
     resetSearchCache();
   }
 }
 
-export async function submitJson(endpoint, body) {
-  const response = await fetch(endpoint, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-    body: JSON.stringify(body)
-  });
-
+async function parseSubmitResponse(response) {
   let result;
   try {
     result = await response.json();
@@ -55,6 +55,27 @@ export async function submitJson(endpoint, body) {
     throw new Error('No submission confirmation received. Please try again.');
   }
   return result;
+}
+
+export async function submitJson(endpoint, body) {
+  const response = await fetch(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify(body)
+  });
+  return parseSubmitResponse(response);
+}
+
+/**
+ * Submit a multipart/form-data payload without manually setting Content-Type so the browser sets the boundary.
+ */
+export async function submitFormData(endpoint, formData) {
+  const response = await fetch(endpoint, {
+    method: 'POST',
+    headers: { Accept: 'application/json' },
+    body: formData
+  });
+  return parseSubmitResponse(response);
 }
 
 export function formatSubmitError(error) {

@@ -2,6 +2,7 @@
  * Content listing, detail, and gallery views with debounced search and filter bindings.
  */
 
+import { t } from '../i18n.js';
 import { state } from '../state.js';
 import {
   $,
@@ -13,7 +14,9 @@ import {
   empty,
   esc,
   eventOpen,
+  eventUpcoming,
   formatDate,
+  formatEventDate,
   getProgram,
   heading,
   hrefPage,
@@ -30,18 +33,41 @@ import { cards, galleryCards } from './home.js';
 
 export function listPage(kind) {
   const labels = {
-    projects: ['Projects', 'Explore work published by the foundation.'],
-    events: ['Events', 'Find opportunities to participate and see previous activities.'],
-    stories: ['Stories of change', 'Updates and stories from the foundation.']
+    projects: [
+      t('list.projectsTitle', 'Projects'),
+      t('list.projectsDesc', 'Explore work published by the foundation.'),
+      t('list.searchProjects', 'Search projects…'),
+      t('list.noProjects', 'No projects published yet')
+    ],
+    events: [
+      t('list.eventsTitle', 'Events'),
+      t('list.eventsDesc', 'Find opportunities to participate and see previous activities.'),
+      t('list.searchEvents', 'Search events…'),
+      t('list.noEvents', 'No events published yet')
+    ],
+    stories: [
+      t('list.storiesTitle', 'Stories of change'),
+      t('list.storiesDesc', 'Updates and stories from the foundation.'),
+      t('list.searchStories', 'Search stories…'),
+      t('list.noStories', 'No stories published yet')
+    ]
   };
-  const [title, desc] = labels[kind];
+  const [title, desc, searchPh, emptyTitle] = labels[kind];
   const typeFilter =
     kind === 'events'
-      ? '<label class="sr-only" for="eventFilter">Event timing</label><select id="eventFilter"><option value="all">All events</option><option value="upcoming">Upcoming</option><option value="past">Past</option></select>'
+      ? `<label class="sr-only" for="eventFilter">Event timing</label><select id="eventFilter"><option value="all">${esc(
+          t('list.allEvents', 'All events')
+        )}</option><option value="upcoming">${esc(
+          t('list.upcomingOngoing', 'Upcoming & ongoing')
+        )}</option><option value="past">${esc(t('list.past', 'Past'))}</option></select>`
       : '';
   const programFilter =
     kind !== 'stories'
-      ? `<label class="sr-only" for="contentProgram">Focus area</label><select id="contentProgram"><option value="all">All focus areas</option>${state.data.programs
+      ? `<label class="sr-only" for="contentProgram">${esc(
+          t('common.focusArea', 'Focus area')
+        )}</label><select id="contentProgram"><option value="all">${esc(
+          t('list.allFocusAreas', 'All focus areas')
+        )}</option>${state.data.programs
           .map((p) => `<option value="${esc(idOf(p))}">${esc(displayTitle(p))}</option>`)
           .join('')}</select>`
       : '';
@@ -49,10 +75,14 @@ export function listPage(kind) {
   return (
     banner(title, desc) +
     section(
-      `<div class="list-tools"><label class="sr-only" for="contentSearch">Search ${kind}</label><input id="contentSearch" type="search" placeholder="Search ${kind}…" autocomplete="off">${programFilter}${typeFilter}<p id="resultSummary" class="result-summary" role="status"></p></div><div id="contentResults">${
+      `<div class="list-tools"><label class="sr-only" for="contentSearch">${esc(
+        searchPh
+      )}</label><input id="contentSearch" type="search" placeholder="${esc(
+        searchPh
+      )}" autocomplete="off">${programFilter}${typeFilter}<p id="resultSummary" class="result-summary" role="status"></p></div><div id="contentResults">${
         state.data[kind].length
           ? cards(state.data[kind], kind)
-          : empty(`No ${kind} published yet`, `Approved ${kind} will appear here.`)
+          : empty(emptyTitle, t('list.approvedWait', 'Approved updates will appear here.'))
       }</div>`
     )
   );
@@ -62,13 +92,14 @@ export function detailPage(item, kind) {
   const headingText = displayTitle(item);
   const program = getProgram(item.program_id);
   const meta = [];
-  if (program) meta.push(['Focus area', displayTitle(program)]);
-  if (formatDate(item.date)) meta.push(['Date', formatDate(item.date)]);
-  if (item.location) meta.push(['Location', item.location]);
+  if (program) meta.push([t('common.focusArea', 'Focus area'), displayTitle(program)]);
+  const date = kind === 'events' ? formatEventDate(item) : formatDate(item.date);
+  if (date) meta.push([t('common.date', 'Date'), date]);
+  if (item.location) meta.push([t('common.location', 'Location'), item.location]);
   if (kind === 'events' && item.capacity !== undefined && item.capacity !== null && item.capacity !== '') {
-    meta.push(['Capacity', item.capacity]);
+    meta.push([t('common.capacity', 'Capacity'), item.capacity]);
   }
-  if (item.status) meta.push(['Status', statusLabel(item.status)]);
+  if (item.status) meta.push([t('common.status', 'Status'), statusLabel(item.status)]);
 
   const related = program
     ? state.data.projects
@@ -79,48 +110,65 @@ export function detailPage(item, kind) {
   let aside = '';
   if (kind === 'events') {
     const closed = !eventOpen(item);
-    aside = `<aside class="detail-aside"><h3>Event information</h3>${
-      meta.length ? metaMarkup(meta) : ''
-    }${
+    aside = `<aside class="detail-aside"><h3>${esc(
+      t('detail.eventInfo', 'Event information')
+    )}</h3>${meta.length ? metaMarkup(meta) : ''}${
       closed
-        ? '<div class="notice">Registrations are closed for this event.</div>'
+        ? `<div class="notice">${esc(
+            t('detail.regClosedNotice', 'Registrations are closed for this event.')
+          )}</div>`
         : `<a class="btn primary" href="#/register/${encodeURIComponent(
             idOf(item)
-          )}">Register for this event ↗</a>`
+          )}">${esc(t('detail.regBtn', 'Register for this event'))} ↗</a>`
     }</aside>`;
   } else {
-    aside = `<aside class="detail-aside"><h3>${
-      kind === 'projects' ? 'Project information' : 'Get involved'
-    }</h3>${metaMarkup(
-      meta
-    )}<p>Discover opportunities to contribute to our mission.</p><a class="btn primary" href="#/get-involved">Get involved ↗</a>${
+    aside = `<aside class="detail-aside"><h3>${esc(
+      kind === 'projects'
+        ? t('detail.projectInfo', 'Project information')
+        : t('detail.getInvolved', 'Get involved')
+    )}</h3>${metaMarkup(meta)}<p>${esc(
+      t('detail.discoverOpp', 'Discover opportunities to contribute to our mission.')
+    )}</p><a class="btn primary" href="#/get-involved">${esc(
+      t('detail.getInvolved', 'Get involved')
+    )} ↗</a>${
       program
-        ? `<a class="text-link" href="${hrefPage('programs', program)}">Explore ${esc(
-            displayTitle(program)
-          )} ↗</a>`
+        ? `<a class="text-link" href="${hrefPage('programs', program)}">${esc(
+            t('detail.explore', 'Explore')
+          )} ${esc(displayTitle(program))} ↗</a>`
         : ''
     }</aside>`;
   }
+
+  const parentLabel =
+    kind === 'events'
+      ? t('list.eventsTitle', 'Events')
+      : kind === 'stories'
+      ? t('list.storiesTitle', 'Stories')
+      : t('list.projectsTitle', 'Projects');
 
   return (
     banner(
       headingText,
       text(item.summary),
       headingText,
-      `<a href="#/${kind}">${esc(kind[0].toUpperCase() + kind.slice(1))}</a>`
+      `<a href="#/${kind}">${esc(parentLabel)}</a>`
     ) +
     section(
       `<div class="detail-grid"><article class="detail-body"><div class="detail-image">${cardImage(
         item,
-        'Activity photo pending approval'
-      )}</div><h2>${
-        kind === 'events' ? 'About the event' : kind === 'stories' ? 'The story' : 'About the project'
-      }</h2><p class="richtext">${esc(
-        item.body || item.summary || 'More information will be published once approved.'
+        t('common.photoPending', 'Activity photo pending approval')
+      )}</div><h2>${esc(
+        kind === 'events'
+          ? t('detail.aboutEvent', 'About the event')
+          : kind === 'stories'
+          ? t('detail.theStory', 'The story')
+          : t('detail.aboutProject', 'About the project')
+      )}</h2><p class="richtext">${esc(
+        item.body || item.summary || t('programs.moreSoon', 'More information will be published once approved.')
       )}</p></article>${aside}</div>`
     ) +
     (related.length
-      ? section(`${heading('More from this focus area')}${cards(related, 'projects')}`, 'soft')
+      ? section(`${heading(t('detail.moreArea', 'More from this focus area'))}${cards(related, 'projects')}`, 'soft')
       : '')
   );
 }
@@ -128,11 +176,13 @@ export function detailPage(item, kind) {
 export function gallery() {
   return (
     banner(
-      'Photo & video gallery',
-      'Approved field photographs and activity videos from the foundation.'
+      t('gallery.title', 'Photo & video gallery'),
+      t('gallery.desc', 'Approved field photographs and activity videos from the foundation.')
     ) +
     section(
-      `<div class="filters" id="galleryFilters" role="group" aria-label="Filter by focus area"><button class="chip" type="button" data-program="all" aria-pressed="true">All focus areas</button>${state.data.programs
+      `<div class="filters" id="galleryFilters" role="group" aria-label="Filter by focus area"><button class="chip" type="button" data-program="all" aria-pressed="true">${esc(
+        t('list.allFocusAreas', 'All focus areas')
+      )}</button>${state.data.programs
         .map(
           (p) =>
             `<button class="chip" type="button" data-program="${esc(
@@ -141,7 +191,13 @@ export function gallery() {
         )
         .join(
           ''
-        )}</div><div class="filters" id="mediaTypeFilters" role="group" aria-label="Filter media type"><button class="chip" type="button" data-type="all" aria-pressed="true">All media</button><button class="chip" type="button" data-type="image" aria-pressed="false">Photos</button><button class="chip" type="button" data-type="video" aria-pressed="false">Videos</button></div><p class="sr-only" id="galleryStatus" role="status"></p><div id="galleryResults">${galleryCards(
+        )}</div><div class="filters" id="mediaTypeFilters" role="group" aria-label="Filter media type"><button class="chip" type="button" data-type="all" aria-pressed="true">${esc(
+        t('gallery.allMedia', 'All media')
+      )}</button><button class="chip" type="button" data-type="image" aria-pressed="false">${esc(
+        t('gallery.photos', 'Photos')
+      )}</button><button class="chip" type="button" data-type="video" aria-pressed="false">${esc(
+        t('gallery.videos', 'Videos')
+      )}</button></div><p class="sr-only" id="galleryStatus" role="status"></p><div id="galleryResults">${galleryCards(
         state.data.media
       )}</div>${instagramPanel()}`
     )
@@ -162,13 +218,15 @@ export function bindContentFilters(kind, id) {
           (!term ||
             [x.title, x.summary, x.body, x.location].join(' ').toLowerCase().includes(term)) &&
           (program === 'all' || sameId(x.program_id, program)) &&
-          (timing === 'all' || (timing === 'past' ? isPast(x) : eventOpen(x)))
+          (timing === 'all' || (timing === 'past' ? isPast(x) : eventUpcoming(x)))
       );
       $('#contentResults').innerHTML = filtered.length
         ? cards(filtered, kind)
-        : `<div class="empty-results"><h3>No ${esc(
-            kind
-          )} match these filters.</h3><p>Try a different search or focus area.</p></div>`;
+        : `<div class="empty-results"><h3>${esc(
+            t('list.noMatch', 'No items match these filters.')
+          )}</h3><p>${esc(
+            t('list.tryDifferent', 'Try a different search or focus area.')
+          )}</p></div>`;
       $('#resultSummary').textContent = `${filtered.length} ${kind}${
         filtered.length === 1 ? ' result' : ' results'
       }`;

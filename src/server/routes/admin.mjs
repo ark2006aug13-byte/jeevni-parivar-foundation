@@ -1,28 +1,39 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { createReadStream, mkdtempSync, rmdirSync, statSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve, basename } from 'node:path';
+import { join, basename } from 'node:path';
+import { pipeline } from 'node:stream/promises';
 import {
-  db,
-  UPLOAD_DIR,
   fields,
   contentEntities,
   ngoEntities,
   operationsEntities,
   hash,
   checkPassword,
+  passwordHash,
   publicUser,
+  ownerId,
+  ownerAccessAllowed,
+  assignmentEligibleSql,
   getOne,
   audit,
   queueNotification,
   list,
   queryList,
+  followUpMetrics,
   convertRow,
   insert,
   patch,
   softDelete,
   trans,
-  backupDatabase
+  backupDatabase,
+  isPg,
+  qGet,
+  qAll,
+  qRun,
+  saveUploadBytes,
+  deleteUploadBytes,
+  setCachedOwnerId
 } from '../../../db.mjs';
 import {
   SESSION_TTL,
@@ -35,17 +46,28 @@ import {
 } from '../middleware/auth.mjs';
 import { rate } from '../middleware/security.mjs';
 import { exportCsv } from '../services/export.mjs';
+import { sendDonationAcknowledgment } from '../services/donation-acknowledgment.mjs';
+import { activateNotificationsAsync, processNotificationBatch } from '../services/notifications.mjs';
+import { handleOperationsReportRoutes } from '../services/operations-report.mjs';
+import { handleStaffAccess } from '../services/staff-access.mjs';
+import { handleAssistantTasks } from '../services/assistant-tasks.mjs';
+import { getAssistants, runAssistant } from '../services/assistants.mjs';
+import { configuredModel, generateLocalDraft } from '../services/local-model.mjs';
+import { handleHomepageRoutes, homepageReferencesUpload } from '../services/homepage.mjs';
+import { handleProjectWorkspace } from '../services/project-workspace.mjs';
+import { handleVolunteerWorkspace } from '../services/volunteer-workspace.mjs';
 import {
   MAX_UPLOAD,
   body,
-  escapeHtml,
   fail,
-  html,
   json,
   readRawBody
 } from '../utils/http.mjs';
+import { detectUpload, parseMultipartUpload } from '../utils/upload.mjs';
 import {
+  choice,
   email,
+  featuredEventIneligibility,
   flag,
   passwordInput,
   registrationData,
@@ -56,32 +78,39 @@ import {
 } from '../validators/content.mjs';
 import { register } from './public.mjs';
 
-function overview(user) {
+async function overview(user) {
   const entities = ['programs', 'projects', 'events', 'applications', 'enquiries', 'registrations', 'media', 'donations'];
   const counts = {};
   for (const t of entities) {
     if (can(user, t)) {
-      counts[t] = db.prepare(`SELECT COUNT(*) AS n FROM ${t} WHERE deleted_at IS NULL`).get().n;
+      counts[t] = (await qGet(`SELECT COUNT(*) AS n FROM ${t} WHERE deleted_at IS NULL`))?.n || 0;
     } else if (user.role === 'analyst' && ['programs', 'projects', 'events', 'media'].includes(t)) {
       const programScope = fields[t].includes('program_id')
         ? ' AND (program_id IS NULL OR program_id IN (SELECT id FROM programs WHERE published=1 AND deleted_at IS NULL))'
         : '';
-      counts[t] = db.prepare(`SELECT COUNT(*) AS n FROM ${t} WHERE published=1 AND deleted_at IS NULL${programScope}`).get().n;
+      counts[t] = (await qGet(`SELECT COUNT(*) AS n FROM ${t} WHERE published=1 AND deleted_at IS NULL${programScope}`))?.n || 0;
     }
   }
+  const notificationsByStatus =
+    user.role === 'admin'
+      ? Object.fromEntries((await qAll('SELECT status, COUNT(*) AS n FROM notification_outbox GROUP BY status')).map((row) => [row.status, row.n]))
+      : null;
   return {
     counts,
-    recentApplications: can(user, 'applications') ? list('applications', 5) : [],
-    recentEnquiries: can(user, 'enquiries') ? list('enquiries', 5) : [],
-    notificationsPending: user.role === 'admin' ? db.prepare('SELECT COUNT(*) AS n FROM notification_outbox').get().n : null,
+    recentApplications: can(user, 'applications') ? await list('applications', 5) : [],
+    recentEnquiries: can(user, 'enquiries') ? await list('enquiries', 5) : [],
+    notificationsByStatus,
+    notificationsPending: notificationsByStatus
+      ? ['pending_configuration', 'queued', 'processing'].reduce((n, s) => n + (notificationsByStatus[s] || 0), 0)
+      : null,
     notificationsDelivery: 'Not configured',
     donationsEnabled: false
   };
 }
 
-function analyticsData() {
-  const monthlyDonations = db
-    .prepare(
+async function analyticsData(user) {
+  const monthlyDonations = (
+    await qAll(
       `SELECT substr(created_at, 1, 7) AS month, COUNT(*) AS count, COALESCE(SUM(amount), 0) AS total_paise
        FROM donations
        WHERE deleted_at IS NULL AND status IN ('verified', 'completed')
@@ -89,31 +118,19 @@ function analyticsData() {
        ORDER BY month DESC
        LIMIT 24`
     )
-    .all()
-    .map((row) => ({
-      month: row.month,
-      count: row.count,
-      totalInr: row.total_paise / 100
-    }));
+  ).map((row) => ({
+    month: row.month,
+    count: row.count,
+    totalInr: Number(row.total_paise) / 100
+  }));
 
-  const applicationsByStatus = db
-    .prepare('SELECT status, COUNT(*) AS count FROM applications WHERE deleted_at IS NULL GROUP BY status')
-    .all();
+  const applicationsByStatus = await qAll('SELECT status, COUNT(*) AS count FROM applications WHERE deleted_at IS NULL GROUP BY status');
+  const enquiriesByStatus = await qAll('SELECT status, COUNT(*) AS count FROM enquiries WHERE deleted_at IS NULL GROUP BY status');
+  const rescueCasesByStatus = await qAll('SELECT status, COUNT(*) AS count FROM rescue_cases WHERE deleted_at IS NULL GROUP BY status');
+  const rescueCasesByUrgency = await qAll('SELECT urgency, COUNT(*) AS count FROM rescue_cases WHERE deleted_at IS NULL GROUP BY urgency');
 
-  const enquiriesByStatus = db
-    .prepare('SELECT status, COUNT(*) AS count FROM enquiries WHERE deleted_at IS NULL GROUP BY status')
-    .all();
-
-  const rescueCasesByStatus = db
-    .prepare('SELECT status, COUNT(*) AS count FROM rescue_cases WHERE deleted_at IS NULL GROUP BY status')
-    .all();
-
-  const rescueCasesByUrgency = db
-    .prepare('SELECT urgency, COUNT(*) AS count FROM rescue_cases WHERE deleted_at IS NULL GROUP BY urgency')
-    .all();
-
-  const eventCapacity = db
-    .prepare(
+  const eventCapacity = (
+    await qAll(
       `SELECT e.id, e.title, e.date, e.capacity,
               (SELECT COUNT(*) FROM registrations r
                WHERE r.event_id = e.id AND r.deleted_at IS NULL AND r.status NOT IN ('cancelled', 'waitlisted')) AS registered
@@ -122,130 +139,32 @@ function analyticsData() {
        ORDER BY e.date ASC, e.created_at DESC
        LIMIT 50`
     )
-    .all()
-    .map((row) => ({
-      ...row,
-      utilizationPct: row.capacity > 0 ? Math.round((row.registered / row.capacity) * 100) : 0
-    }));
+  ).map((row) => ({
+    ...row,
+    utilizationPct: row.capacity > 0 ? Math.round((row.registered / row.capacity) * 100) : 0
+  }));
 
+  const operations = can(user, 'applications') ? await followUpMetrics() : null;
+  if (operations) {
+    for (const entity of ['applications', 'enquiries']) {
+      operations[entity].mine = (await queryList(entity, { queue: 'mine', userId: user.id, limit: 1 })).total;
+    }
+  }
   return {
-    monthlyDonations,
-    applicationsByStatus,
-    enquiriesByStatus,
-    rescueCasesByStatus,
-    rescueCasesByUrgency,
-    eventCapacity
+    monthlyDonations: can(user, 'donations') ? monthlyDonations : [],
+    applicationsByStatus: can(user, 'applications') ? applicationsByStatus : [],
+    enquiriesByStatus: can(user, 'enquiries') ? enquiriesByStatus : [],
+    rescueCasesByStatus: can(user, 'rescue_cases') ? rescueCasesByStatus : [],
+    rescueCasesByUrgency: can(user, 'rescue_cases') ? rescueCasesByUrgency : [],
+    eventCapacity: can(user, 'events') && can(user, 'registrations') ? eventCapacity : [],
+    operations
   };
 }
 
-function renderReceiptHtml(donation, settings) {
-  const amountInr = (donation.amount / 100).toFixed(2);
-  const receiptNo = donation.receipt_number || `JPF-80G-${donation.id.slice(0, 8).toUpperCase()}`;
-  const dateStr = (donation.created_at || '').slice(0, 10);
-
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<title>80G Donation Receipt - ${escapeHtml(receiptNo)}</title>
-<style>
-  body { font-family: system-ui, -apple-system, sans-serif; color: #1f2933; margin: 2rem auto; max-width: 720px; line-height: 1.5; }
-  .card { border: 1px solid #cbd2d9; border-radius: 8px; padding: 2rem; }
-  .header { display: flex; justify-content: space-between; border-bottom: 2px solid #1f6f5b; padding-bottom: 1rem; margin-bottom: 1.5rem; }
-  h1 { margin: 0; font-size: 1.35rem; color: #1f6f5b; }
-  .meta { text-align: right; font-size: 0.9rem; }
-  table { width: 100%; border-collapse: collapse; margin: 1rem 0; }
-  th, td { text-align: left; padding: 0.5rem 0.25rem; border-bottom: 1px solid #e4e7eb; }
-  th { width: 35%; color: #52606d; font-weight: 600; }
-  .footer { margin-top: 2rem; font-size: 0.85rem; color: #52606d; }
-  @media print { body { margin: 0; } .no-print { display: none; } }
-</style>
-</head>
-<body>
-  <div class="card">
-    <div class="header">
-      <div>
-        <h1>${escapeHtml(settings?.name || 'Jeevni Parivar Foundation')}</h1>
-        <div>${escapeHtml(settings?.address || '')}</div>
-        <div>${escapeHtml(settings?.email || '')} ${settings?.phone ? ' | ' + escapeHtml(settings.phone) : ''}</div>
-      </div>
-      <div class="meta">
-        <strong>80G Donation Receipt</strong><br>
-        Receipt No: ${escapeHtml(receiptNo)}<br>
-        Date: ${escapeHtml(dateStr)}<br>
-        ${donation.fy_year ? `FY: ${escapeHtml(donation.fy_year)}<br>` : ''}
-      </div>
-    </div>
-    <table>
-      <tr><th>Donor Name</th><td>${escapeHtml(donation.name || 'Anonymous Donor')}</td></tr>
-      <tr><th>Donor Email</th><td>${escapeHtml(donation.email || 'N/A')}</td></tr>
-      ${donation.donor_pan ? `<tr><th>Donor PAN</th><td>${escapeHtml(donation.donor_pan)}</td></tr>` : ''}
-      ${donation.donor_address ? `<tr><th>Donor Address</th><td>${escapeHtml(donation.donor_address)}</td></tr>` : ''}
-      <tr><th>Amount</th><td><strong>INR ${escapeHtml(amountInr)}</strong></td></tr>
-      <tr><th>Payment Mode</th><td>${escapeHtml(donation.payment_mode || 'Manual / Bank Transfer')}</td></tr>
-      <tr><th>Reference</th><td>${escapeHtml(donation.reference)}</td></tr>
-      <tr><th>Status</th><td>${escapeHtml(donation.status)}</td></tr>
-    </table>
-    <div class="footer">
-      <p>This receipt acknowledges a verified contribution recorded by ${escapeHtml(settings?.name || 'Jeevni Parivar Foundation')}. Eligible for deduction under Section 80G of the Income Tax Act, 1961, subject to foundation registration terms.</p>
-    </div>
-  </div>
-</body>
-</html>`;
-}
-
-function detectUpload(buffer) {
-  if (buffer.length < 12) return null;
-  if (buffer.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) return ['png', 'image/png'];
-  if (buffer[0] === 255 && buffer[1] === 216 && buffer[2] === 255) return ['jpg', 'image/jpeg'];
-  if (['GIF87a', 'GIF89a'].includes(buffer.toString('ascii', 0, 6))) return ['gif', 'image/gif'];
-  if (buffer.toString('ascii', 0, 4) === 'RIFF' && buffer.toString('ascii', 8, 12) === 'WEBP') return ['webp', 'image/webp'];
-  if (buffer.toString('ascii', 4, 8) === 'ftyp') return ['mp4', 'video/mp4'];
-  if (buffer.subarray(0, 4).equals(Buffer.from([0x1a, 0x45, 0xdf, 0xa3]))) return ['webm', 'video/webm'];
-  if (buffer.toString('ascii', 0, 5) === '%PDF-') return ['pdf', 'application/pdf'];
-  return null;
-}
-
-function parseMultipartUpload(rawBuffer, contentType) {
-  const boundaryMatch = /boundary=(?:"([^"]+)"|([^;\s]+))/i.exec(contentType);
-  if (!boundaryMatch) fail(400, 'Missing multipart boundary.');
-  const boundary = boundaryMatch[1] || boundaryMatch[2];
-  const boundaryBuf = Buffer.from(`--${boundary}`);
-
-  let start = rawBuffer.indexOf(boundaryBuf);
-  if (start === -1) fail(400, 'Malformed multipart body.');
-
-  while (start !== -1) {
-    start += boundaryBuf.length;
-    if (rawBuffer.subarray(start, start + 2).equals(Buffer.from('--'))) break;
-    if (rawBuffer.subarray(start, start + 2).equals(Buffer.from('\r\n'))) start += 2;
-
-    const headerEnd = rawBuffer.indexOf(Buffer.from('\r\n\r\n'), start);
-    if (headerEnd === -1) break;
-
-    const headersText = rawBuffer.subarray(start, headerEnd).toString('utf8');
-    const bodyStart = headerEnd + 4;
-    const nextBoundary = rawBuffer.indexOf(boundaryBuf, bodyStart);
-    if (nextBoundary === -1) break;
-
-    let bodyEnd = nextBoundary;
-    if (rawBuffer.subarray(bodyEnd - 2, bodyEnd).equals(Buffer.from('\r\n'))) {
-      bodyEnd -= 2;
-    }
-
-    const filenameMatch = /filename="([^"]*)"/i.exec(headersText);
-    if (filenameMatch && filenameMatch[1]) {
-      const mimeMatch = /Content-Type:\s*([^\r\n;]+)/i.exec(headersText);
-      return {
-        filename: basename(filenameMatch[1]),
-        declaredMime: mimeMatch ? mimeMatch[1].trim().toLowerCase() : '',
-        buffer: rawBuffer.subarray(bodyStart, bodyEnd)
-      };
-    }
-    start = nextBoundary;
+async function queueStatusChange(entity, id, old, changes) {
+  if ((operationsEntities.includes(entity) || entity === 'rescue_cases') && changes.status && changes.status !== old.status) {
+    await queueNotification('status_update', entity, id, { status: changes.status });
   }
-
-  fail(400, 'No file field found in multipart upload.');
 }
 
 async function handleUpload(req, res, user) {
@@ -290,21 +209,15 @@ async function handleUpload(req, res, user) {
   }
 
   const id = `${randomUUID()}.${extension}`;
-  const filepath = resolve(UPLOAD_DIR, id);
-  writeFileSync(filepath, buf, { flag: 'wx' });
+  await qRun('INSERT INTO uploads(id,filename,mime,size,uploader_id) VALUES(?,?,?,?,?)', id, filename, mime, buf.length, user.id);
 
   try {
-    db.prepare('INSERT INTO uploads(id,filename,mime,size,uploader_id) VALUES(?,?,?,?,?)').run(
-      id,
-      filename,
-      mime,
-      buf.length,
-      user.id
-    );
-    audit(user, 'upload', 'uploads', id);
+    await saveUploadBytes(id, buf);
+    await audit(user, 'upload', 'uploads', id);
   } catch (err) {
     try {
-      unlinkSync(filepath);
+      await qRun('DELETE FROM uploads WHERE id=?', id);
+      await deleteUploadBytes(id);
     } catch {}
     throw err;
   }
@@ -312,8 +225,9 @@ async function handleUpload(req, res, user) {
   return json(res, 201, { ok: true, url: `/uploads/${id}`, type: mime, filename });
 }
 
-function isUploadReferencedElsewhere(uploadPath, excludeMediaId) {
-  if (db.prepare('SELECT id FROM settings WHERE logo_url=? OR hero_image=?').get(uploadPath, uploadPath)) {
+async function isUploadReferencedElsewhere(uploadPath, excludeMediaId) {
+  if (await homepageReferencesUpload(uploadPath)) return true;
+  if (await qGet('SELECT id FROM settings WHERE logo_url=? OR hero_image=?', uploadPath, uploadPath)) {
     return true;
   }
   const checks = [
@@ -332,33 +246,29 @@ function isUploadReferencedElsewhere(uploadPath, excludeMediaId) {
       table === 'media'
         ? `SELECT id FROM media WHERE ${col}=? AND id!=? AND deleted_at IS NULL LIMIT 1`
         : `SELECT id FROM ${table} WHERE ${col}=? AND deleted_at IS NULL LIMIT 1`;
-    const row = table === 'media' ? db.prepare(sql).get(uploadPath, excludeMediaId) : db.prepare(sql).get(uploadPath);
+    const row = table === 'media' ? await qGet(sql, uploadPath, excludeMediaId) : await qGet(sql, uploadPath);
     if (row) return true;
   }
   return false;
 }
 
-function cleanupOrphanedUpload(uploadPath, excludeMediaId) {
+async function cleanupOrphanedUpload(uploadPath, excludeMediaId) {
   if (!uploadPath || !/^\/uploads\/[a-f0-9-]+\.(?:png|jpg|gif|webp|mp4|webm|pdf)$/.test(uploadPath)) {
     return;
   }
-  if (isUploadReferencedElsewhere(uploadPath, excludeMediaId)) {
+  if (await isUploadReferencedElsewhere(uploadPath, excludeMediaId)) {
     return;
   }
   const fileId = basename(uploadPath);
-  db.prepare('DELETE FROM uploads WHERE id=?').run(fileId);
-  try {
-    unlinkSync(resolve(UPLOAD_DIR, fileId));
-  } catch (err) {
-    if (err.code !== 'ENOENT') throw err;
-  }
+  await deleteUploadBytes(fileId);
+  await qRun('DELETE FROM uploads WHERE id=?', fileId);
 }
 
 function buildListFilters(entity, searchParams) {
   const filters = {};
   const allowed = fields[entity] || [];
 
-  for (const key of ['status', 'program_id', 'urgency', 'role']) {
+  for (const key of ['status', 'program_id', 'event_id', 'urgency', 'role', 'priority']) {
     const val = searchParams.get(key);
     if (val !== null && val !== '' && allowed.includes(key)) {
       filters[key] = val;
@@ -375,12 +285,45 @@ function buildListFilters(entity, searchParams) {
   return filters;
 }
 
+async function checkRegistrationTransition(old, data) {
+  if (!data.status || data.status === old.status) return;
+  const event = await getOne('events', old.event_id);
+  if (!event || event.deleted_at) fail(409, 'The linked event is unavailable.');
+  if (data.status === 'attended' && (!['registered', 'confirmed'].includes(old.status) || event.status === 'cancelled')) {
+    fail(409, 'Confirm an eligible registration before recording attendance.');
+  }
+  if (['cancelled', 'waitlisted'].includes(old.status) && !['cancelled', 'waitlisted'].includes(data.status)) {
+    const used =
+      (
+        await qGet(
+          "SELECT COUNT(*) AS n FROM registrations WHERE event_id=? AND deleted_at IS NULL AND status NOT IN ('cancelled','waitlisted')",
+          old.event_id
+        )
+      )?.n || 0;
+    if (used >= event.capacity) fail(409, 'This event is full.');
+  }
+}
+
+async function recordEnquiryHistory(user, id, old, data) {
+  const changes = {};
+  for (const key of ['status', 'priority', 'tag', 'assigned_to', 'follow_up_at']) {
+    if (Object.hasOwn(data, key) && (data[key] ?? null) !== (old[key] ?? null)) {
+      changes[key] = { from: old[key] ?? null, to: data[key] ?? null };
+    }
+  }
+  if (Object.hasOwn(data, 'notes') && data.notes !== old.notes) changes.notes = { changed: true };
+  if (Object.keys(changes).length) {
+    await qRun('INSERT INTO enquiry_history(id,enquiry_id,actor_id,changes_json) VALUES(?,?,?,?)', randomUUID(), id, user.id, JSON.stringify(changes));
+  }
+}
+
 async function handleBulk(req, res, user, entity) {
   if (!Object.hasOwn(fields, entity)) fail(404, 'Unknown admin module.');
   if (entity === 'audit') fail(405, 'Audit history is read only.');
   if (!can(user, entity, true)) fail(403, 'You do not have permission for this module.');
 
   const input = await body(req);
+  if (entity === 'users') await checkLegacyStaffWrite(req);
   const action = str(input.action, 'Action', 40, true);
   if (!['status', 'published', 'soft_delete'].includes(action)) {
     fail(400, 'Invalid bulk action.');
@@ -403,6 +346,7 @@ async function handleBulk(req, res, user, entity) {
     nextStatus = state(input.status, entity);
   } else if (action === 'published') {
     if (!fields[entity].includes('published')) fail(400, `${entity} does not support publishing.`);
+    if (entity === 'rescue_cases' && user.role !== 'admin') fail(403, 'Only administrators can publish rescue cases.');
     nextPublished = flag(input.published, 'published');
     if (user.role === 'editor') {
       fail(403, 'Editors cannot modify published records or publish. Ask a reviewer to unpublish or approve.');
@@ -410,9 +354,9 @@ async function handleBulk(req, res, user, entity) {
   }
 
   let updated = 0;
-  trans(() => {
+  await trans(async () => {
     for (const id of ids) {
-      const old = getOne(entity, id);
+      const old = await getOne(entity, id);
       if (!old || old.deleted_at) continue;
 
       if (user.role === 'editor' && (contentEntities.includes(entity) || ngoEntities.includes(entity)) && old.published) {
@@ -420,148 +364,389 @@ async function handleBulk(req, res, user, entity) {
       }
 
       if (action === 'soft_delete') {
-        checkAdminUser(user, entity, old, {}, true);
+        await checkAdminUser(user, entity, old, {}, true);
         if (entity === 'donations' && ['verified', 'completed', 'refunded'].includes(old.status)) {
           fail(409, 'Verified financial records must be retained.');
         }
-        updated += softDelete(entity, id).changes;
-      } else if (action === 'status') {
-        patch(entity, id, { status: nextStatus });
-        updated++;
-      } else if (action === 'published') {
-        patch(entity, id, { published: nextPublished });
+        updated += (await softDelete(entity, id)).changes;
+      } else {
+        const changes = action === 'status' ? { status: nextStatus } : { published: nextPublished };
+        const validated =
+          ['events', 'rescue_cases', 'applications', 'enquiries'].includes(entity) || action === 'published'
+            ? await validateContent(entity, changes, old, user)
+            : changes;
+        if (entity === 'registrations') await checkRegistrationTransition(old, validated);
+        if (entity === 'enquiries') await recordEnquiryHistory(user, id, old, validated);
+        await patch(entity, id, validated);
+        await queueStatusChange(entity, id, old, validated);
         updated++;
       }
     }
-    audit(user, `bulk_${action}`, entity, null, JSON.stringify({ count: updated, ids }));
+    await audit(user, `bulk_${action}`, entity, null, JSON.stringify({ count: updated, ids }));
   });
 
   return json(res, 200, { ok: true, action, updated });
 }
 
+async function featuredEventConfig() {
+  const row = await qGet('SELECT event_id,enabled,cta_enabled,cta_mode FROM featured_event WHERE id=?', 'main');
+  const config = { ...row, enabled: Boolean(row.enabled), cta_enabled: Boolean(row.cta_enabled) };
+  const event = config.event_id ? await getOne('events', config.event_id) : null;
+  return { config, event: event && !event.deleted_at ? convertRow(event) : null };
+}
+
+async function handleFeaturedEvent(req, res, method) {
+  const user = await requireUser(req);
+  if (user.role !== 'admin') fail(403, 'Admin permission required.');
+  if (method === 'GET') return json(res, 200, await featuredEventConfig());
+  if (method !== 'PATCH') fail(405, 'Method not allowed.');
+  const input = await body(req);
+  const allowed = ['event_id', 'enabled', 'cta_enabled', 'cta_mode'];
+  if (!Object.keys(input).length || Object.keys(input).some((key) => !allowed.includes(key))) {
+    fail(400, 'Provide featured event selection or visibility settings.');
+  }
+  const payload = await trans(async () => {
+    const { config } = await featuredEventConfig();
+    if ('event_id' in input) {
+      config.event_id = input.event_id === null || input.event_id === '' ? null : str(input.event_id, 'Event', 80, true);
+      const chosen = config.event_id && (await getOne('events', config.event_id));
+      if (config.event_id && (!chosen || chosen.deleted_at)) fail(400, 'Choose an existing event.');
+    }
+    if ('enabled' in input) config.enabled = !!flag(input.enabled, 'Featured event visibility');
+    if ('cta_enabled' in input) config.cta_enabled = !!flag(input.cta_enabled, 'Action button visibility');
+    if ('cta_mode' in input) config.cta_mode = choice(input.cta_mode, 'Action button', ['details', 'register']);
+    if (config.enabled) {
+      const error = await featuredEventIneligibility(config.event_id ? await getOne('events', config.event_id) : null);
+      if (error) fail(400, error);
+    }
+    await qRun(
+      'UPDATE featured_event SET event_id=?,enabled=?,cta_enabled=?,cta_mode=? WHERE id=?',
+      config.event_id,
+      Number(config.enabled),
+      Number(config.cta_enabled),
+      config.cta_mode,
+      'main'
+    );
+    await audit(user, 'update', 'featured_event', 'main');
+    return featuredEventConfig();
+  });
+  return json(res, 200, payload);
+}
+
+async function checkLegacyStaffWrite(req) {
+  if ((await requireUser(req)).role !== 'admin') fail(403, 'Administrator access required.');
+  if (await ownerId()) fail(409, 'Use Staff access to manage staff or Security settings to change the owner password.');
+}
+
 export async function handleAdminRoutes(req, res, path, method, url) {
+  if (path === '/api/admin/accept-invitation' || path === '/api/admin/staff-access' || path.startsWith('/api/admin/staff-access/')) {
+    await handleStaffAccess(req, res, path, method);
+    return true;
+  }
+  if (path === '/api/admin/assistant-tasks' || path.startsWith('/api/admin/assistant-tasks/')) {
+    await handleAssistantTasks(req, res, path, method);
+    return true;
+  }
+  if (path === '/api/admin/project-workspace' || path.startsWith('/api/admin/project-workspace/')) {
+    await handleProjectWorkspace(req, res, path, method, url);
+    return true;
+  }
+  if (path === '/api/admin/volunteer-workspace' || path.startsWith('/api/admin/volunteer-workspace/')) {
+    await handleVolunteerWorkspace(req, res, path, method, url);
+    return true;
+  }
+  const enquiryHistory = /^\/api\/admin\/enquiries\/([a-f0-9-]+)\/history$/.exec(path);
+  if (enquiryHistory) {
+    const user = await requireUser(req);
+    if (!can(user, 'enquiries')) fail(403, 'Enquiry access required.');
+    if (method !== 'GET') fail(405, 'Method not allowed.');
+    const item = await getOne('enquiries', enquiryHistory[1]);
+    if (!item || item.deleted_at) fail(404, 'Enquiry not found.');
+    const order = isPg() ? 'h.created_at DESC, h.id DESC' : 'h.rowid DESC';
+    const items = (
+      await qAll(
+        `SELECT h.id,h.created_at,h.changes_json,u.name AS actor_name FROM enquiry_history h LEFT JOIN users u ON u.id=h.actor_id WHERE h.enquiry_id=? ORDER BY ${order} LIMIT 100`,
+        item.id
+      )
+    ).map(({ changes_json, ...row }) => ({ ...row, changes: JSON.parse(changes_json) }));
+    return json(res, 200, { items });
+  }
+  if (['/api/admin/homepage', '/api/admin/homepage/publish', '/api/admin/homepage/rollback'].includes(path)) {
+    await handleHomepageRoutes(req, res, path, method);
+    return true;
+  }
   if (path === '/api/admin/login' && method === 'POST') {
     rate(req, 'login', 8, 15 * 60 * 1000);
     const input = await body(req);
     const login = email(input.email);
     const p = passwordInput(input.password);
-    const user = db.prepare('SELECT * FROM users WHERE email=? COLLATE NOCASE AND deleted_at IS NULL').get(login);
+    const user = await qGet('SELECT * FROM users WHERE lower(email)=lower(?) AND deleted_at IS NULL', login);
     const valid = checkPassword(p, user?.password_hash || DUMMY_PASSWORD_HASH);
-    if (!valid || !user || !user.active) {
+    if (!valid || !user || !user.active || !(await ownerAccessAllowed(user))) {
       fail(401, 'Invalid email or password.');
     }
     const oldToken = cookieToken(req);
-    if (oldToken) db.prepare('DELETE FROM sessions WHERE token_hash=?').run(hash(oldToken));
-    db.prepare('DELETE FROM sessions WHERE expires_at<=?').run(Date.now());
+    if (oldToken) await qRun('DELETE FROM sessions WHERE token_hash=?', hash(oldToken));
+    await qRun('DELETE FROM sessions WHERE expires_at<=?', Date.now());
     const token = randomBytes(32).toString('hex');
-    db.prepare('INSERT INTO sessions(token_hash,user_id,expires_at,created_at) VALUES(?,?,?,?)').run(
-      hash(token),
-      user.id,
-      Date.now() + SESSION_TTL,
-      Date.now()
-    );
+    await qRun('INSERT INTO sessions(token_hash,user_id,expires_at,created_at) VALUES(?,?,?,?)', hash(token), user.id, Date.now() + SESSION_TTL, Date.now());
     setCookie(res, token, SESSION_TTL / 1000);
-    audit(user, 'login', 'users', user.id);
+    await audit(user, 'login', 'users', user.id);
     return json(res, 200, { ok: true, user: publicUser(user) });
   }
 
   if (path === '/api/admin/session' && method === 'GET') {
-    return json(res, 200, { user: publicUser(requireUser(req)) });
+    return json(res, 200, { user: publicUser(await requireUser(req)) });
+  }
+
+  if (path === '/api/admin/profile') {
+    const user = await requireUser(req);
+    if (method !== 'PATCH') fail(405, 'Method not allowed.');
+    rate(req, 'profile:' + user.id, 10, 15 * 60_000);
+    const input = await body(req, 2048);
+    if (typeof input.currentPassword !== 'string' || input.currentPassword.length > 128 || !checkPassword(input.currentPassword, user.password_hash)) {
+      fail(403, 'Current password is incorrect.');
+    }
+    if (typeof input.newPassword !== 'string' || input.newPassword.length < 15 || input.newPassword.length > 128 || !input.newPassword.trim()) {
+      fail(400, 'Use a private password between 15 and 128 characters.');
+    }
+    const nextName = Object.hasOwn(input, 'name') && input.name !== undefined ? str(input.name, 'Name', 120, true) : undefined;
+    const token = randomBytes(32).toString('hex');
+    await trans(async () => {
+      const changes = { password_hash: passwordHash(input.newPassword) };
+      if (nextName !== undefined) changes.name = nextName;
+      await patch('users', user.id, changes);
+      await qRun('DELETE FROM sessions WHERE user_id=?', user.id);
+      await qRun('INSERT INTO sessions(token_hash,user_id,expires_at,created_at) VALUES(?,?,?,?)', hash(token), user.id, Date.now() + SESSION_TTL, Date.now());
+      await audit(user, 'update_profile', 'users', user.id);
+    });
+    setCookie(res, token, SESSION_TTL / 1000);
+    return json(res, 200, { ok: true, user: publicUser(await getOne('users', user.id)) });
+  }
+
+  if (path === '/api/admin/owner') {
+    let user = await requireUser(req);
+    if (user.role !== 'admin') fail(403, 'Administrator access required.');
+    if (method === 'GET') {
+      const currentOwner = await ownerId();
+      return json(res, 200, { configured: Boolean(currentOwner), isOwner: currentOwner === user.id });
+    }
+    if (method !== 'POST') fail(405, 'Method not allowed.');
+    rate(req, 'owner-enrollment:' + user.id, 5, 15 * 60_000);
+    const input = await body(req, 2048);
+    user = await requireUser(req);
+    if (user.role !== 'admin') fail(403, 'Administrator access required.');
+    if (await ownerId()) fail(409, 'An owner is already enrolled.');
+    if (input.confirm !== true || typeof input.password !== 'string' || input.password.length < 15 || input.password.length > 128) {
+      fail(400, 'Confirm owner-only access and enter your current private password of at least 15 characters.');
+    }
+    if (!checkPassword(input.password, user.password_hash)) fail(403, 'Current password is incorrect.');
+    await trans(async () => {
+      if (await ownerId()) fail(409, 'An owner is already enrolled.');
+      await qRun("INSERT INTO owner_account(id,user_id) VALUES('main',?)", user.id);
+      setCachedOwnerId(user.id);
+      await qRun('DELETE FROM sessions WHERE user_id<>?', user.id);
+      await audit(user, 'owner_enrolled', 'users', user.id);
+    });
+    return json(res, 200, { configured: true, isOwner: true });
   }
 
   if (path === '/api/admin/logout' && method === 'POST') {
-    const user = requireUser(req);
+    const user = await requireUser(req);
     const token = cookieToken(req);
-    db.prepare('DELETE FROM sessions WHERE token_hash=?').run(hash(token));
+    await qRun('DELETE FROM sessions WHERE token_hash=?', hash(token));
     setCookie(res, '', 0);
-    audit(user, 'logout', 'users', user.id);
+    await audit(user, 'logout', 'users', user.id);
     return json(res, 200, { ok: true });
   }
 
   if (path === '/api/admin/overview' && method === 'GET') {
-    return json(res, 200, overview(requireUser(req)));
+    return json(res, 200, await overview(await requireUser(req)));
+  }
+
+  if (['/api/admin/assistants', '/api/admin/assistants/run', '/api/admin/assistants/draft'].includes(path)) {
+    const user = await requireUser(req);
+    const items = getAssistants(user);
+    if (!items.length) fail(403, 'Assistant access is not available for this role.');
+    if (path === '/api/admin/assistants') {
+      if (method !== 'GET') fail(405, 'Method not allowed.');
+      return json(res, 200, { mode: 'local_rules', items, modelConfigured: Boolean(configuredModel()) });
+    }
+    if (method !== 'POST') fail(405, 'Method not allowed.');
+    rate(req, 'assistants:' + user.id, 30, 60_000);
+    const input = await body(req, 1024);
+    if (Object.keys(input).length !== 1 || typeof input.agent !== 'string' || !/^[a-z]{1,32}$/.test(input.agent)) {
+      fail(400, 'Select a supported assistant. Free-text instructions are not accepted.');
+    }
+    const report = await runAssistant(user, input.agent);
+    if (path.endsWith('/draft')) {
+      rate(req, 'assistant-drafts:' + user.id, 5, 60_000);
+      const result = await generateLocalDraft(report);
+      const current = await requireUser(req);
+      if (current.id !== user.id || !getAssistants(current).some((item) => item.id === input.agent)) {
+        fail(403, 'Assistant permission has changed.');
+      }
+      return json(res, 200, result);
+    }
+    return json(res, 200, report);
+  }
+
+  if (path === '/api/admin/rescue-assignees') {
+    const user = await requireUser(req);
+    if (!['admin', 'coordinator'].includes(user.role)) fail(403, 'Rescue staff access required.');
+    if (method !== 'GET') fail(405, 'Method not allowed.');
+    const items = await qAll(`SELECT id, name FROM users WHERE ${assignmentEligibleSql()} ORDER BY lower(name), id`);
+    return json(res, 200, { items });
   }
 
   if (path === '/api/admin/analytics' && method === 'GET') {
-    requireUser(req);
-    return json(res, 200, analyticsData());
+    return json(res, 200, await analyticsData(await requireUser(req)));
   }
 
-  if (path === '/api/admin/backup' && method === 'POST') {
-    const user = requireUser(req);
+  if (path === '/api/admin/notifications') {
+    const user = await requireUser(req);
     if (user.role !== 'admin') fail(403, 'Admin permission required.');
-    const tempFile = join(tmpdir(), `jpf-backup-${randomUUID()}.sqlite`);
+    if (method !== 'GET') fail(405, 'Method not allowed.');
+    const limit = Math.min(200, Math.max(1, Math.trunc(Number(url.searchParams.get('limit')) || 50)));
+    const offset = Math.max(0, Math.trunc(Number(url.searchParams.get('offset')) || 0));
+    const order = isPg() ? 'created_at DESC, id DESC' : 'created_at DESC, rowid DESC';
+    const items = await qAll(
+      `SELECT id, kind, entity, entity_id, status, attempts, last_error, next_attempt_at, sent_at, created_at, updated_at
+       FROM notification_outbox
+       ORDER BY ${order}
+       LIMIT ? OFFSET ?`,
+      limit,
+      offset
+    );
+    const counts = Object.fromEntries(
+      (await qAll('SELECT status, COUNT(*) AS n FROM notification_outbox GROUP BY status')).map((row) => [row.status, row.n])
+    );
+    return json(res, 200, { items, counts, limit, offset });
+  }
+
+  if (path === '/api/admin/notifications/retry') {
+    const user = await requireUser(req);
+    if (user.role !== 'admin') fail(403, 'Admin permission required.');
+    if (method !== 'POST') fail(405, 'Method not allowed.');
+    const hasJsonBody = /^application\/json(?:;|$)/i.test(req.headers['content-type'] || '');
+    const input = hasJsonBody ? await body(req, 4096) : {};
+    let reset = 0;
+    const nowIso = new Date().toISOString();
+    if (Array.isArray(input.ids) && input.ids.length) {
+      if (input.ids.length > 100 || input.ids.some((id) => typeof id !== 'string' || !/^[a-f0-9-]{36}$/i.test(id))) {
+        fail(400, 'Select up to 100 valid notification IDs.');
+      }
+      const uniqueIds = [...new Set(input.ids)];
+      await trans(async () => {
+        reset += await activateNotificationsAsync(uniqueIds);
+        for (const id of uniqueIds) {
+          const r = await qRun(
+            "UPDATE notification_outbox SET status='queued', attempts=0, next_attempt_at=NULL, last_error='', updated_at=? WHERE id=? AND status='failed'",
+            nowIso,
+            id
+          );
+          reset += Number(r.changes);
+        }
+      });
+    } else if (input.resetFailed === true) {
+      const r = await qRun(
+        "UPDATE notification_outbox SET status='queued', attempts=0, next_attempt_at=NULL, last_error='', updated_at=? WHERE status='failed'",
+        nowIso
+      );
+      reset = Number(r.changes);
+    }
+    const batch = await processNotificationBatch(null);
+    await audit(user, 'retry_notifications', 'notification_outbox', null, JSON.stringify({ reset, ...batch }));
+    return json(res, 200, { ok: true, reset, ...batch });
+  }
+
+  if (path.startsWith('/api/admin/reports/') && (await handleOperationsReportRoutes(req, res, path, method, url))) return true;
+
+  if (path === '/api/admin/backup' && method === 'POST') {
+    const user = await requireUser(req);
+    if (user.role !== 'admin') fail(403, 'Admin permission required.');
+    if (isPg()) fail(409, 'SQLite snapshot download is available in local SQLite mode; cloud database uses managed backups.');
+    const directory = mkdtempSync(join(tmpdir(), 'jpf-backup-'));
+    const tempFile = join(directory, 'snapshot.sqlite');
     try {
       backupDatabase(tempFile);
-      const data = readFileSync(tempFile);
-      audit(user, 'backup', 'settings', 'main');
+      const { size } = statSync(tempFile);
+      await audit(user, 'backup', 'settings', 'main');
       res.writeHead(200, {
         'Content-Type': 'application/x-sqlite3',
         'Content-Disposition': `attachment; filename="jpf-backup-${new Date().toISOString().slice(0, 10)}.sqlite"`,
-        'Content-Length': data.length,
+        'Content-Length': size,
         'Cache-Control': 'no-store'
       });
-      return res.end(data);
+      await pipeline(createReadStream(tempFile), res);
+      return true;
     } finally {
       try {
         unlinkSync(tempFile);
-      } catch {}
+      } catch (error) {
+        if (error.code !== 'ENOENT') console.error('Backup snapshot cleanup failed:', error.code);
+      }
+      try {
+        rmdirSync(directory);
+      } catch (error) {
+        if (error.code !== 'ENOENT') console.error('Backup directory cleanup failed:', error.code);
+      }
     }
   }
 
   if (path === '/api/admin/upload' && method === 'POST') {
-    return handleUpload(req, res, requireUser(req));
+    return handleUpload(req, res, await requireUser(req));
   }
 
-  const receiptRoute = /^\/api\/admin\/donations\/([a-f0-9-]+)\/receipt$/.exec(path);
-  if (receiptRoute && method === 'GET') {
-    const user = requireUser(req);
-    if (!can(user, 'donations', false)) fail(403, 'You do not have permission for this module.');
-    const donation = getOne('donations', receiptRoute[1]);
-    if (!donation || donation.deleted_at) fail(404, 'Record not found.');
-    if (!['verified', 'completed'].includes(donation.status)) {
-      fail(409, 'Receipt is only available for verified or completed donations.');
-    }
-    const settings = getOne('settings', 'main');
-    return html(res, 200, renderReceiptHtml(donation, settings));
+  const acknowledgmentRoute = /^\/api\/admin\/donations\/([a-f0-9-]+)\/receipt$/.exec(path);
+  if (acknowledgmentRoute && method === 'GET') {
+    return sendDonationAcknowledgment(res, await requireUser(req), acknowledgmentRoute[1]);
   }
 
   const exportRoute = /^\/api\/admin\/export\/([a-z_]+)$/.exec(path);
   if (exportRoute) {
     if (method !== 'POST') fail(405, 'Method not allowed.');
-    return exportCsv(req, res, requireUser(req), exportRoute[1]);
+    return exportCsv(req, res, await requireUser(req), exportRoute[1]);
   }
 
   const bulkRoute = /^\/api\/admin\/bulk\/([a-z_]+)$/.exec(path);
   if (bulkRoute) {
     if (method !== 'POST') fail(405, 'Method not allowed.');
-    return handleBulk(req, res, requireUser(req), bulkRoute[1]);
+    const user = await requireUser(req);
+    if (bulkRoute[1] === 'users' && (await ownerId()) && user.role === 'admin') {
+      fail(409, 'Use Staff access to manage invitations and sessions.');
+    }
+    return handleBulk(req, res, user, bulkRoute[1]);
   }
 
   if (path === '/api/admin/settings') {
-    const user = requireUser(req);
+    const user = await requireUser(req);
     if (user.role !== 'admin') fail(403, 'Admin permission required.');
     if (method === 'GET') {
-      const settings = convertRow(getOne('settings', 'main'));
+      const settings = convertRow(await getOne('settings', 'main'));
       return json(res, 200, { items: [settings], settings });
     }
     if (method === 'PATCH' || method === 'POST') {
-      const data = settingsPatch(await body(req));
-      patch('settings', 'main', data);
-      audit(user, 'update', 'settings', 'main');
-      return json(res, 200, { ok: true, id: 'main', settings: convertRow(getOne('settings', 'main')) });
+      const data = await settingsPatch(await body(req));
+      await patch('settings', 'main', data);
+      await audit(user, 'update', 'settings', 'main');
+      return json(res, 200, { ok: true, id: 'main', settings: convertRow(await getOne('settings', 'main')) });
     }
     fail(405, 'Method not allowed.');
   }
+  if (path === '/api/admin/featured-event') return handleFeaturedEvent(req, res, method);
 
   const adminRoute = /^\/api\/admin\/([a-z_]+)(?:\/([a-f0-9-]+))?$/.exec(path);
   if (!adminRoute) return false;
 
-  const user = requireUser(req);
+  const user = await requireUser(req);
   const entity = adminRoute[1];
   const id = adminRoute[2];
   if (!Object.hasOwn(fields, entity)) fail(404, 'Unknown admin module.');
   if (!can(user, entity, method !== 'GET')) fail(403, 'You do not have permission for this module.');
+  if (entity === 'users' && method !== 'GET' && (await ownerId())) {
+    fail(409, 'Use Staff access to manage staff or Security settings to change the owner password.');
+  }
 
   if (method === 'GET' && !id) {
     const limit = Math.min(500, Math.max(1, Math.trunc(Number(url.searchParams.get('limit')) || 200)));
@@ -569,12 +754,20 @@ export async function handleAdminRoutes(req, res, path, method, url) {
     const q = url.searchParams.get('q') || '';
     const sort = url.searchParams.get('sort') || '';
     const filters = buildListFilters(entity, url.searchParams);
-    const { items, total } = queryList(entity, { q, filters, sort, limit, offset });
+    const queue = url.searchParams.get('queue') || '';
+    const allowedQueues =
+      entity === 'rescue_cases'
+        ? ['urgent', 'unassigned']
+        : ['applications', 'enquiries'].includes(entity)
+          ? ['mine', 'unassigned', 'overdue']
+          : [];
+    if (queue && !allowedQueues.includes(queue)) fail(400, 'Unknown queue.');
+    const { items, total } = await queryList(entity, { q, filters, sort, limit, offset, queue, userId: user.id });
     return json(res, 200, { items, total, limit, offset });
   }
 
   if (method === 'GET' && id) {
-    const item = getOne(entity, id);
+    const item = await getOne(entity, id);
     if (!item || item.deleted_at) fail(404, 'Record not found.');
     return json(res, 200, {
       item:
@@ -590,14 +783,16 @@ export async function handleAdminRoutes(req, res, path, method, url) {
 
   if (method === 'POST' && !id) {
     const input = await body(req);
-    const data = validateContent(entity, input, null, user);
+    if (entity === 'users') await checkLegacyStaffWrite(req);
+    const data = await validateContent(entity, input, null, user);
     let created;
     if (entity === 'registrations') {
-      created = register(registrationData(data, data.event_id), user, data.status || 'registered');
+      if (data.status === 'attended') fail(400, 'Create the registration before recording attendance.');
+      created = await register(await registrationData(data, data.event_id), user, data.status || 'registered');
     } else {
-      created = trans(() => {
-        const newId = insert(entity, data);
-        audit(user, 'create', entity, newId);
+      created = await trans(async () => {
+        const newId = await insert(entity, data);
+        await audit(user, 'create', entity, newId);
         return newId;
       });
     }
@@ -605,68 +800,56 @@ export async function handleAdminRoutes(req, res, path, method, url) {
   }
 
   if (method === 'PATCH' && id) {
-    const old = getOne(entity, id);
+    const input = await body(req);
+    if (entity === 'users') await checkLegacyStaffWrite(req);
+    const old = await getOne(entity, id);
     if (!old || old.deleted_at) fail(404, 'Record not found.');
-    const data = validateContent(entity, await body(req), old, user);
-    checkAdminUser(user, entity, old, data);
+    const data = await validateContent(entity, input, old, user);
+    await checkAdminUser(user, entity, old, data);
     if (entity === 'registrations' && data.event_id && data.event_id !== old.event_id) {
       fail(409, 'Use a new registration to change the registered event.');
     }
-    trans(() => {
-      if (
-        entity === 'registrations' &&
-        ['cancelled', 'waitlisted'].includes(old.status) &&
-        data.status &&
-        !['cancelled', 'waitlisted'].includes(data.status)
-      ) {
-        const event = getOne('events', old.event_id);
-        const used = db
-          .prepare(
-            "SELECT COUNT(*) AS n FROM registrations WHERE event_id=? AND deleted_at IS NULL AND status NOT IN ('cancelled','waitlisted')"
-          )
-          .get(old.event_id).n;
-        if (data.status !== 'waitlisted' && used >= event.capacity) {
-          fail(409, 'This event is full.');
-        }
-      }
+    await trans(async () => {
+      if (entity === 'registrations') await checkRegistrationTransition(old, data);
+      if (entity === 'enquiries') await recordEnquiryHistory(user, id, old, data);
       if (entity === 'events' && data.capacity !== undefined) {
-        const n = db
-          .prepare(
-            "SELECT COUNT(*) AS n FROM registrations WHERE event_id=? AND deleted_at IS NULL AND status NOT IN ('cancelled','waitlisted')"
-          )
-          .get(id).n;
+        const n =
+          (
+            await qGet(
+              "SELECT COUNT(*) AS n FROM registrations WHERE event_id=? AND deleted_at IS NULL AND status NOT IN ('cancelled','waitlisted')",
+              id
+            )
+          )?.n || 0;
         if (data.capacity < n) {
           fail(409, 'Capacity cannot be reduced below active registrations.');
         }
       }
-      patch(entity, id, data);
+      await patch(entity, id, data);
       if (entity === 'users' && (data.password_hash || data.active === 0 || data.role)) {
-        db.prepare('DELETE FROM sessions WHERE user_id=?').run(id);
+        await qRun('DELETE FROM sessions WHERE user_id=?', id);
       }
-      if (operationsEntities.includes(entity) && data.status && data.status !== old.status) {
-        queueNotification('status_update', entity, id);
-      }
-      audit(user, 'update', entity, id);
+      await queueStatusChange(entity, id, old, data);
+      await audit(user, 'update', entity, id);
     });
     return json(res, 200, { ok: true, id });
   }
 
   if (method === 'DELETE' && id) {
-    const old = getOne(entity, id);
+    const old = await getOne(entity, id);
     if (!old || old.deleted_at) fail(404, 'Record not found.');
     if (user.role === 'editor' && old.published) {
       fail(403, 'An editor cannot delete published content.');
     }
-    checkAdminUser(user, entity, old, {}, true);
+    await checkAdminUser(user, entity, old, {}, true);
     if (entity === 'donations' && ['verified', 'completed', 'refunded'].includes(old.status)) {
       fail(409, 'Verified financial records must be retained.');
     }
-    trans(() => {
-      db.prepare(`DELETE FROM ${entity} WHERE id=?`).run(id);
+    await trans(async () => {
+      await qRun(`DELETE FROM ${entity} WHERE id=?`, id);
       if (entity === 'media' && old.url) {
-        cleanupOrphanedUpload(old.url, id);
+        await cleanupOrphanedUpload(old.url, id);
       }
-      audit(user, 'delete', entity, id);
+      await audit(user, 'delete', entity, id);
     });
     return json(res, 200, { ok: true, id });
   }

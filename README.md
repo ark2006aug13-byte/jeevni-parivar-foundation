@@ -41,10 +41,14 @@ For Instagram content, use the authorised original files from the foundation's a
 
 Do not expose the local server directly to the internet or run it with a public bind address. It is an implementation for review and internal development, with local account protection and data persistence. Before public launch, add managed TLS, deployment secret storage, operational backups, monitoring, email sender verification, stronger multi-factor authentication where appropriate, a documented privacy and data-retention process, and an independent security review. Real payment integration needs provider credentials and legal/finance approval; never place secrets in source code or the browser.
 
-## Launch checklist — later, not part of this local build
+## Release and recovery
+
+See the [release readiness plan](docs/RELEASE-READINESS.md) for staging and promotion checks. The [backup and restore guide](docs/BACKUP-RESTORE.md) explains how to keep the SQLite database and uploads together and how to run the disposable recovery drill with `npm run test:restore`.
+
+## Launch checklist
 
 - Authorised logo, photography, verified team/mission/contact details, event/project dates, exact statistics and evidence, registration/financial documentation.
 - Foundation-approved privacy, terms, participation eligibility and any donation-related requirements and policies.
 - Real transactional email account, verified sender, notification templates, integration review; optional official Instagram integration.
-- Security and accessibility test, real device testing, backups and restore test, and designated operations owners.
+- Production security and accessibility review, real device testing, a restore rehearsal on the approved hosting environment, and designated operations owners.
 - Hosting/domain choice and final publication approval (intentionally deferred by the requester).

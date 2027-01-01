@@ -1,17 +1,30 @@
 /**
- * Donations, interactive Impact Calculator, and Fund Transparency views.
+ * Donations, active campaign progress cards, interactive Impact Calculator, and Fund Transparency views.
  */
 
 import { t } from '../i18n.js';
 import { state } from '../state.js';
-import { $, $$, banner, empty, esc, heading, section } from '../utils.js';
+import {
+  $,
+  $$,
+  banner,
+  cardImage,
+  displayTitle,
+  empty,
+  esc,
+  formatDate,
+  heading,
+  section,
+  shortText,
+  text
+} from '../utils.js';
 
 const PRESET_TIERS = [500, 1500, 5000, 10000];
 
 const FUND_ALLOCATION = [
-  { label: 'Direct Program Delivery (Welfare, Women, Skills, Sports)', pct: 82 },
-  { label: 'Emergency Animal Rescue & Veterinary Care', pct: 12 },
-  { label: 'Governance, Compliance & Operations', pct: 6 }
+  { key: 'donate.fund1', label: 'Direct Program Delivery (Welfare, Women, Skills, Sports)', pct: 82 },
+  { key: 'donate.fund2', label: 'Emergency Animal Rescue & Veterinary Care', pct: 12 },
+  { key: 'donate.fund3', label: 'Governance, Compliance & Operations', pct: 6 }
 ];
 
 function formatInr(amount) {
@@ -32,6 +45,52 @@ function calculateImpact(amount) {
   };
 }
 
+/**
+ * Render active published fundraising campaigns with INR progress bars.
+ */
+export function campaignsSectionHtml(extra = '') {
+  const active = (state.data.campaigns || []).filter(
+    (c) =>
+      text(c.status).toLowerCase() === 'active' &&
+      c.published !== 0 &&
+      c.published !== false
+  );
+  if (!active.length) return '';
+
+  const cards = active
+    .map((c) => {
+      const raised = Math.max(0, Number(c.raised_amount) || 0);
+      const goal = Math.max(0, Number(c.goal_amount) || 0);
+      const pct = goal > 0 ? Math.min(100, Math.round((raised / goal) * 100)) : 0;
+      const title = displayTitle(c);
+      const summary = shortText(c.summary || c.body || '', 140);
+      const endText = formatDate(c.end_date);
+
+      return `<article class="calc-card campaign-card">${
+        c.image_url ? cardImage(c, title) : ''
+      }<h3>${esc(title)}</h3>${summary ? `<p>${esc(summary)}</p>` : ''}<div class="fund-bar-item"><div class="fund-bar-head"><span>${esc(
+        formatInr(raised)
+      )} ${esc(t('campaigns.raisedOf', 'raised of'))} ${esc(
+        formatInr(goal)
+      )}</span><strong>${pct}%</strong></div><div class="fund-bar-track" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100" aria-label="${esc(
+        title
+      )}"><div class="fund-bar-fill" style="width:${pct}%"></div></div></div>${
+        endText
+          ? `<p class="calc-note">${esc(t('campaigns.endsOn', 'Ends'))} ${esc(endText)}</p>`
+          : ''
+      }</article>`;
+    })
+    .join('');
+
+  return section(
+    `${heading(
+      t('campaigns.title', 'Active fundraising campaigns'),
+      t('campaigns.intro', 'Track progress toward approved community and animal welfare goals.')
+    )}<div class="content-grid">${cards}</div>`,
+    extra
+  );
+}
+
 export function impactCalculatorHtml() {
   const initial = 1500;
   const stats = calculateImpact(initial);
@@ -39,7 +98,7 @@ export function impactCalculatorHtml() {
   return `<div class="calc-card" id="impactCalculator">
     <div class="calc-header">
       <div>
-        <p class="eyebrow">Illustrative estimator</p>
+        <p class="eyebrow">${esc(t('donate.calcEyebrow', 'Illustrative estimator'))}</p>
         <h3>${esc(t('donate.calcTitle', 'Estimate your impact'))}</h3>
       </div>
       <strong class="calc-amount" id="calcAmountDisplay">${esc(formatInr(initial))}</strong>
@@ -53,35 +112,56 @@ export function impactCalculatorHtml() {
       ).join('')}
     </div>
     <label class="calc-slider-label" for="impactSlider">
-      <span>Customise monthly or one-time contribution (₹500 – ₹25,000)</span>
+      <span>${esc(
+        t('donate.sliderLabel', 'Customise monthly or one-time contribution (₹500 – ₹25,000)')
+      )}</span>
       <input id="impactSlider" class="calc-slider" type="range" min="500" max="25000" step="500" value="${initial}">
     </label>
     <div class="calc-breakdown" aria-live="polite">
-      <div class="calc-stat"><strong id="calcMeals">${stats.meals}</strong><span>Nutritious animal meals</span></div>
-      <div class="calc-stat"><strong id="calcVaccinations">${stats.vaccinations}</strong><span>Anti-rabies / basic vaccinations</span></div>
-      <div class="calc-stat"><strong id="calcKits">${stats.skillKits}</strong><span>Skill &amp; learning kits</span></div>
-      <div class="calc-stat"><strong id="calcSaplings">${stats.saplings}</strong><span>Native saplings planted &amp; cared</span></div>
+      <div class="calc-stat"><strong id="calcMeals">${stats.meals}</strong><span>${esc(
+    t('donate.statMeals', 'Nutritious animal meals')
+  )}</span></div>
+      <div class="calc-stat"><strong id="calcVaccinations">${stats.vaccinations}</strong><span>${esc(
+    t('donate.statVaccinations', 'Anti-rabies / basic vaccinations')
+  )}</span></div>
+      <div class="calc-stat"><strong id="calcKits">${stats.skillKits}</strong><span>${esc(
+    t('donate.statKits', 'Skill & learning kits')
+  )}</span></div>
+      <div class="calc-stat"><strong id="calcSaplings">${stats.saplings}</strong><span>${esc(
+    t('donate.statSaplings', 'Native saplings planted & cared')
+  )}</span></div>
     </div>
-    <p class="calc-note">Illustrative unit estimates based on community programme benchmarks; actual allocation depends on approved project needs.</p>
+    <p class="calc-note">${esc(
+      t(
+        'donate.calcNote',
+        'Illustrative unit estimates based on community programme benchmarks; actual allocation depends on approved project needs.'
+      )
+    )}</p>
   </div>`;
 }
 
 export function fundTransparencyHtml() {
   return `<div class="calc-card">
-    <p class="eyebrow">Accountability</p>
+    <p class="eyebrow">${esc(t('donate.fundEyebrow', 'Accountability'))}</p>
     <h3>${esc(t('donate.fundTitle', 'Illustrative fund allocation'))}</h3>
-    <p class="calc-note">Target allocation framework guiding approved foundation programmes and rescue operations.</p>
+    <p class="calc-note">${esc(
+      t(
+        'donate.fundNote',
+        'Target allocation framework guiding approved foundation programmes and rescue operations.'
+      )
+    )}</p>
     <div class="fund-bars">
-      ${FUND_ALLOCATION.map(
-        (item) => `<div class="fund-bar-item">
-          <div class="fund-bar-head"><span>${esc(item.label)}</span><strong>${item.pct}%</strong></div>
+      ${FUND_ALLOCATION.map((item) => {
+        const label = t(item.key, item.label);
+        return `<div class="fund-bar-item">
+          <div class="fund-bar-head"><span>${esc(label)}</span><strong>${item.pct}%</strong></div>
           <div class="fund-bar-track" role="progressbar" aria-valuenow="${item.pct}" aria-valuemin="0" aria-valuemax="100" aria-label="${esc(
-          item.label
+          label
         )}">
             <div class="fund-bar-fill" style="width:${item.pct}%"></div>
           </div>
-        </div>`
-      ).join('')}
+        </div>`;
+      }).join('')}
     </div>
   </div>`;
 }
@@ -125,14 +205,31 @@ export function donate() {
       t('donate.desc', 'Donation, impact estimation and fund transparency information.')
     ) +
     section(
-      `<div class="split align-start"><div class="copy"><h2>Give with confidence.</h2><p>Online giving must use the foundation’s approved payment process and approved donation policy.</p><a class="btn dark align-start-btn" href="#/contact?type=donation">Contact the foundation ↗</a></div>${empty(
-        enabled ? 'Payment service not configured' : 'Online donations are not enabled',
-        'No payment is being collected by this website at this time.'
+      `<div class="split align-start"><div class="copy"><h2>${esc(
+        t('donate.giveTitle', 'Give with confidence.')
+      )}</h2><p>${esc(
+        t(
+          'donate.giveDesc',
+          'Online giving must use the foundation’s approved payment process and approved donation policy.'
+        )
+      )}</p><a class="btn dark align-start-btn" href="#/contact?type=donation">${esc(
+        t('donate.contactCta', 'Contact the foundation')
+      )} ↗</a></div>${empty(
+        enabled
+          ? t('donate.notConfigured', 'Payment service not configured')
+          : t('donate.notEnabled', 'Online donations are not enabled'),
+        t('donate.noPayment', 'No payment is being collected by this website at this time.')
       )}</div>`
     ) +
+    campaignsSectionHtml('soft') +
     section(
-      `${heading('See what support can enable', 'Explore our illustrative impact calculator and target fund allocation.')}<div class="calc-grid">${impactCalculatorHtml()}${fundTransparencyHtml()}</div>`,
-      'soft'
+      `${heading(
+        t('donate.seeSupportTitle', 'See what support can enable'),
+        t('donate.seeSupportDesc', 'Explore our illustrative impact calculator and target fund allocation.')
+      )}<div class="calc-grid">${impactCalculatorHtml()}${fundTransparencyHtml()}</div>`,
+      state.data.campaigns?.some((c) => text(c.status).toLowerCase() === 'active' && c.published !== 0 && c.published !== false)
+        ? ''
+        : 'soft'
     )
   );
 }

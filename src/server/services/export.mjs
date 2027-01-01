@@ -1,9 +1,8 @@
-import { db, audit } from '../../../db.mjs';
-import { can } from '../middleware/auth.mjs';
+import { audit, qAll } from '../../../db.mjs';
+import { can, requireUser } from '../middleware/auth.mjs';
 import { rate } from '../middleware/security.mjs';
 import { body, fail } from '../utils/http.mjs';
 
-// Explicit columns keep public submissions and confidential free text out of all exports.
 export const exportColumns = {
   programs: ['id', 'title', 'slug', 'published', 'created_at'],
   projects: ['id', 'title', 'program_id', 'date', 'status', 'published', 'created_at'],
@@ -14,7 +13,7 @@ export const exportColumns = {
   documents: ['id', 'published', 'created_at'],
   team: ['id', 'published', 'consent_confirmed', 'created_at'],
   policies: ['id', 'slug', 'published', 'created_at'],
-  rescue_cases: ['id', 'case_code', 'species', 'location', 'urgency', 'status', 'consent_confirmed', 'published', 'created_at'],
+  rescue_cases: ['id', 'case_code', 'urgency', 'status', 'consent_confirmed', 'published', 'created_at'],
   campaigns: ['id', 'slug', 'title', 'program_id', 'goal_amount', 'raised_amount', 'status', 'published', 'created_at'],
   applications: ['id', 'role', 'program_id', 'status', 'consent', 'created_at'],
   enquiries: ['id', 'status', 'consent', 'created_at'],
@@ -24,7 +23,7 @@ export const exportColumns = {
 
 export function csvCell(value) {
   let text = String(value ?? '');
-  if (typeof value === 'string' && /^[\s]*[=+\-@\t\r]/.test(text)) {
+  if (typeof value === 'string' && /^\s*[=+\-@\t\r\n]/.test(text)) {
     text = "'" + text;
   }
   return '"' + text.replace(/"/g, '""') + '"';
@@ -36,6 +35,10 @@ export async function exportCsv(req, res, user, entity) {
   }
   rate(req, 'exports', 10, 60 * 1000);
   const input = await body(req, 512 * 1024);
+  const currentUser = await requireUser(req);
+  if (currentUser.id !== user.id || !can(currentUser, entity) || currentUser.role === 'analyst') {
+    fail(403, 'Export permission required.');
+  }
   if (
     !Array.isArray(input.ids) ||
     !input.ids.length ||
@@ -51,9 +54,10 @@ export async function exportCsv(req, res, user, entity) {
 
   for (let i = 0; i < ids.length; i += 500) {
     const batch = ids.slice(i, i + 500);
-    for (const row of db
-      .prepare(`SELECT ${cols.join(',')} FROM ${entity} WHERE id IN (${batch.map(() => '?').join(',')})`)
-      .all(...batch)) {
+    for (const row of await qAll(
+      `SELECT ${cols.join(',')} FROM ${entity} WHERE deleted_at IS NULL AND id IN (${batch.map(() => '?').join(',')})`,
+      ...batch
+    )) {
       rows.set(row.id, row);
     }
   }
@@ -84,7 +88,7 @@ export async function exportCsv(req, res, user, entity) {
     }
   }
 
-  audit(user, 'export', entity, null, JSON.stringify({ rows: rows.size, redacted: true }));
+  await audit(currentUser, 'export', entity, null, JSON.stringify({ rows: rows.size, redacted: true }));
   res.writeHead(200, {
     'Content-Type': 'text/csv; charset=utf-8',
     'Content-Disposition': `attachment; filename="jpf-${entity}-${new Date().toISOString().slice(0, 10)}.csv"`,

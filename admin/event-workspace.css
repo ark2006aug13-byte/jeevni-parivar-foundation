@@ -1,0 +1,130 @@
+/* Event scheduling and private participant register. */
+.ew-root {
+  display: grid;
+  grid-template-columns: minmax(0, 2.1fr) minmax(245px, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+.ew-root .panel { min-width: 0; padding: 20px; }
+.ew-root .ew-calendar-panel { padding-bottom: 16px; }
+.ew-calendar-heading, .ew-agenda-heading, .ew-detail-top, .ew-roster-head, .ew-pages {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+}
+.ew-calendar-heading h2, .ew-agenda-heading h2 { font-size: 21px; }
+.ew-calendar-heading p, .ew-calendar-caption, .ew-roster-head p, .ew-muted, #ewAgendaCount {
+  color: var(--muted); font-size: 13px;
+}
+.ew-calendar-nav { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.ew-calendar-nav .button { min-width: 38px; padding-inline: 10px; }
+.ew-calendar-search { margin: 16px 0 14px; display: grid; gap: 5px; }
+.ew-calendar-search label, .ew-roster-filters label { font-weight: 650; font-size: 13px; }
+.ew-calendar-search input { width: 100%; }
+.ew-calendar-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  border-left: 1px solid var(--line);
+  border-top: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.ew-weekday { font-size: 11px; font-weight: 700; color: var(--muted); padding: 7px 3px; text-align: center; background: #f8faf6; }
+.ew-day, .ew-day-empty, .ew-weekday {
+  border-right: 1px solid var(--line); border-bottom: 1px solid var(--line);
+  min-width: 0;
+}
+.ew-day, .ew-day-empty { min-height: 96px; }
+.ew-day { padding: 4px; background: #fff; }
+.ew-day-empty { background: #f8faf6; }
+.ew-day.ew-today { background: #f5faef; }
+.ew-day.ew-active-day { background: #e9f4de; }
+.ew-day-number {
+  display: flex; justify-content: space-between; align-items: center; gap: 3px;
+  width: 100%; padding: 3px; border: none; border-radius: 5px; color: var(--ink);
+  background: transparent; font-size: 13px; font-weight: 750; text-align: left;
+}
+.ew-day-number small { font-size: 10px; font-weight: 750; color: #467128; min-width: 16px; text-align: right; }
+.ew-day.ew-today .ew-day-number > span { background: var(--forest); color: #fff; border-radius: 50%; width: 23px; height: 23px; display: grid; place-items: center; }
+.ew-day-events { display: grid; gap: 3px; margin-top: 2px; }
+.ew-calendar-event {
+  border: 1px solid #d5e8c6; border-left: 3px solid #73a249; border-radius: 4px;
+  background: #edf5e5; color: #29491d; font-weight: 650; font-size: 11px;
+  padding: 4px 3px; text-align: left; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  max-width: 100%;
+}
+.ew-calendar-event.ew-cancelled { background: #fff5f2; border-color: #efd9d3; border-left-color: #ae5445; color: #8b4136; }
+.ew-calendar-event.ew-selected { background: var(--forest); color: #fff; border-color: var(--forest); }
+.ew-more { padding: 0 2px; border: 0; color: #41692b; background: transparent; font-size: 10px; font-weight: 750; text-align: left; }
+.ew-calendar-caption { margin-top: 13px; }
+.ew-agenda-panel h2 { overflow-wrap: anywhere; }
+.ew-agenda-heading .button { min-height: 32px; flex-shrink: 0; white-space: nowrap; font-size: 12px; }
+#ewAgendaCount { margin: 6px 0 14px; }
+#ewAgenda, #ewUnscheduled { display: grid; gap: 8px; }
+.ew-event-list-item {
+  width: 100%; display: grid; gap: 6px; padding: 12px;
+  background: #fff; border: 1px solid var(--line); border-radius: 8px; color: var(--ink);
+  text-align: left;
+}
+.ew-event-list-item:hover, .ew-event-list-item.ew-selected { border-color: #80ad56; background: #f5faef; }
+.ew-event-title { font-weight: 760; overflow-wrap: anywhere; }
+.ew-event-date { font-size: 12px; color: var(--muted); }
+.ew-event-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; color: var(--muted); font-size: 12px; }
+.ew-unscheduled { margin-top: 15px; border-top: 1px solid var(--line); padding-top: 13px; display: grid; gap: 8px; }
+.ew-unscheduled h3 { color: var(--muted); font-size: 14px; }
+.ew-empty { padding: 18px 10px; color: var(--muted); background: #f8faf6; border-radius: 8px; margin-top: 9px; font-size: 14px; }
+.ew-roster-panel { grid-column: 1 / -1; }
+.ew-detail-top { align-items: flex-start; padding-bottom: 15px; }
+.ew-detail-top h2, .ew-detail-top p { overflow-wrap: anywhere; }
+.ew-detail-label { font-size: 11px; color: #527538; font-weight: 750; text-transform: uppercase; letter-spacing: .06em; margin-bottom: 6px; }
+.ew-detail-top h2 + p { color: var(--muted); margin-top: 6px; font-size: 13px; }
+.ew-detail-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; flex-shrink: 0; }
+.ew-stat-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 22px; }
+.ew-stat-grid > p { grid-column: 1 / -1; color: var(--muted); padding: 10px; }
+.ew-stat { border-radius: 8px; padding: 13px 15px; background: #f7faf3; border: 1px solid #e1ebd8; min-width: 0; }
+.ew-stat span { font-size: 12px; color: var(--muted); display: block; }
+.ew-stat strong { font-size: clamp(21px, 2.5vw, 30px); font-weight: 760; color: var(--forest); display: block; }
+.ew-stat small { font-size: 13px; font-weight: 600; color: var(--muted); }
+.ew-roster-head { padding-top: 16px; border-top: 1px solid var(--line); align-items: flex-start; }
+.ew-roster-filters { display: grid; grid-template-columns: 1fr minmax(160px, 0.5fr) auto; align-items: end; gap: 10px; margin: 15px 0 10px; }
+.ew-roster-filters > div { display: grid; gap: 4px; min-width: 0; }
+.ew-roster-filters input, .ew-roster-filters select { width: 100%; }
+.ew-roster-count { color: var(--muted); font-size: 13px; padding: 5px 0; }
+.ew-table-wrap { overflow-x: auto; }
+.ew-table { border-collapse: collapse; width: 100%; table-layout: fixed; }
+.ew-table th, .ew-table td { padding: 11px 10px; border-bottom: 1px solid var(--line); text-align: left; overflow-wrap: anywhere; }
+.ew-table th { background: #f8faf6; color: var(--muted); font-size: 12px; font-weight: 750; }
+.ew-table td { font-size: 13px; vertical-align: middle; }
+.ew-table th:nth-child(1) { width: 25%; } .ew-table th:nth-child(2) { width: 34%; }
+.ew-table th:nth-child(3) { width: 19%; } .ew-table th:nth-child(4) { width: 22%; }
+.ew-table td .button { max-width: 100%; min-height: 33px; padding: 7px 11px; font-size: 12px; text-align: center; white-space: normal; }
+.ew-pages { margin-top: 15px; color: var(--muted); font-size: 12px; }
+
+@media (max-width: 1200px) {
+  .ew-root { grid-template-columns: minmax(0, 1fr); }
+  .ew-day { min-height: 86px; }
+  #ewAgenda, .ew-unscheduled { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); }
+  .ew-unscheduled h3 { grid-column: 1 / -1; }
+}
+@media (max-width: 650px) {
+  .ew-root { gap: 12px; }
+  .ew-root .panel { padding: 12px; }
+  .ew-calendar-heading, .ew-detail-top { flex-wrap: wrap; }
+  .ew-calendar-heading h2, .ew-agenda-heading h2 { font-size: 18px; }
+  .ew-day, .ew-day-empty { min-height: 47px; }
+  .ew-day { padding: 2px; }
+  .ew-day-number { min-height: 38px; flex-direction: column; justify-content: center; gap: 0; padding: 1px; font-size: 12px; text-align: center; }
+  .ew-day-number small { min-height: 11px; text-align: center; }
+  .ew-day-events { display: none; }
+  .ew-weekday { font-size: 10px; }
+  .ew-stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .ew-stat { padding: 10px; }
+  .ew-roster-head { flex-wrap: wrap; }
+  .ew-roster-filters { grid-template-columns: 1fr; }
+  .ew-table, .ew-table tbody, .ew-table tr, .ew-table td { display: block; width: 100%; }
+  .ew-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .ew-table tr { padding: 9px; margin: 8px 0; border: 1px solid var(--line); border-radius: 8px; }
+  .ew-table td { display: grid; gap: 5px; grid-template-columns: minmax(65px, 0.6fr) minmax(0, 1fr); border-bottom: 0; padding: 5px; }
+  .ew-table td::before { content: attr(data-label); font-size: 11px; font-weight: 700; color: var(--muted); }
+  .ew-table td[data-label="Contact"] div { grid-column: 2; }
+  .ew-table td .status, .ew-table td .button { justify-self: start; }
+  .ew-pages .button { padding-inline: 7px; font-size: 12px; }
+}

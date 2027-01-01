@@ -1,13 +1,14 @@
 import { randomBytes } from 'node:crypto';
 import { basename } from 'node:path';
 import {
-  db,
   fields,
   roles,
   contentEntities,
   ngoEntities,
   passwordHash,
-  getOne
+  ownerAccessAllowed,
+  getOne,
+  qGet
 } from '../../../db.mjs';
 import { HttpError, fail } from '../utils/http.mjs';
 
@@ -69,11 +70,11 @@ export function choice(value, label, choices) {
   return v;
 }
 
-export function safeUrl(value, label = 'URL') {
+export async function safeUrl(value, label = 'URL') {
   const v = str(value, label, 2000);
   if (!v) return '';
   if (/^\/uploads\/[a-f0-9-]+\.(?:png|jpg|gif|webp|mp4|webm|pdf)$/.test(v)) {
-    if (!db.prepare('SELECT id FROM uploads WHERE id=?').get(basename(v))) {
+    if (!(await qGet('SELECT id FROM uploads WHERE id=?', basename(v)))) {
       fail(400, `${label} upload does not exist.`);
     }
     return v;
@@ -90,13 +91,19 @@ export function safeUrl(value, label = 'URL') {
   }
 }
 
-export function reference(table, id, required = false, publicOnly = false) {
+async function rejectPrivateRescueUpload(url) {
+  if (url.startsWith('/uploads/') && (await qGet('SELECT 1 AS ok FROM rescue_cases WHERE image_url=? LIMIT 1', url))) {
+    fail(400, 'Use an approved upload that is separate from private rescue images.');
+  }
+}
+
+export async function reference(table, id, required = false, publicOnly = false) {
   if (!id) {
     if (required) fail(400, `${table === 'events' ? 'Event' : 'Program'} is required.`);
     return null;
   }
   const valid = str(id, 'Referenced record', 80, true);
-  const record = getOne(table, valid);
+  const record = await getOne(table, valid);
   if (!record || record.deleted_at || (publicOnly && !record.published)) {
     fail(400, 'Referenced record was not found.');
   }
@@ -117,6 +124,104 @@ export function state(value, entity) {
   return choice(value, 'Status', STATE_CHOICES[entity] || []);
 }
 
+export function eventTimestamp(value, label) {
+  if (value === null || value === '') return null;
+  const v = str(value, label, 40, true);
+  const parts =
+    /^(?!0000)(\d{4}-\d{2}-\d{2})T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,3})?)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/.exec(
+      v
+    );
+  const calendarDay = parts && Date.parse(parts[1] + 'T00:00:00Z');
+  if (!parts || !Number.isFinite(calendarDay) || new Date(calendarDay).toISOString().slice(0, 10) !== parts[1] || !Number.isFinite(Date.parse(v))) {
+    fail(400, `${label} must be a valid date and time with a time zone.`);
+  }
+  return new Date(v).toISOString();
+}
+
+export function eventScheduleValid(event) {
+  const start = Date.parse(event.start_at);
+  const end = Date.parse(event.end_at);
+  const deadline = Date.parse(event.registration_until);
+  return (
+    Number.isFinite(start) &&
+    Number.isFinite(end) &&
+    end > start &&
+    (!event.registration_until || (Number.isFinite(deadline) && deadline <= end))
+  );
+}
+
+export async function eventVisible(event) {
+  if (!event || event.deleted_at || !event.published) return false;
+  if (!event.program_id) return true;
+  const program = await getOne('programs', event.program_id);
+  return !!program?.published && !program.deleted_at;
+}
+
+export async function registrationUnavailableReason(event, now = Date.now()) {
+  if (!(await eventVisible(event)) || event.status !== 'open') return 'Registration is not available for this event.';
+  if (event.start_at || event.end_at || event.registration_until) {
+    if (!eventScheduleValid(event)) return 'Registration is not available for this event.';
+    if (Date.parse(event.end_at) <= now) return 'Registration is closed for this past event.';
+    if (event.registration_until && Date.parse(event.registration_until) <= now) return 'The registration deadline has passed.';
+  } else if (event.date) {
+    const end = Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(event.date) ? `${event.date}T23:59:59+05:30` : event.date);
+    if (Number.isFinite(end) && end < now) return 'Registration is closed for this past event.';
+  }
+  return null;
+}
+
+export async function eventHasCapacity(event) {
+  if (!(event.capacity > 0)) return false;
+  const row = await qGet(
+    "SELECT COUNT(*) AS n FROM registrations WHERE event_id=? AND deleted_at IS NULL AND status NOT IN ('cancelled','waitlisted')",
+    event.id
+  );
+  return (row?.n || 0) < event.capacity;
+}
+
+export async function featuredEventIneligibility(event, now = Date.now()) {
+  if (!(await eventVisible(event))) return 'Choose a published event and published linked program.';
+  if (!['open', 'closed'].includes(event.status) || !eventScheduleValid(event) || Date.parse(event.end_at) <= now) {
+    return 'Choose an upcoming or ongoing event with a valid start and end time.';
+  }
+  if (!event.title?.trim() || !event.summary?.trim() || !event.location?.trim()) return 'A title, summary and location are required.';
+  if (!event.image_alt?.trim() || !event.image_consent_confirmed || !/^\/uploads\/[a-f0-9-]+\.(?:png|jpg|gif|webp)$/.test(event.image_url || '')) {
+    return 'Upload an approved event photo and confirm consent and alternative text.';
+  }
+  const upload = await qGet('SELECT mime FROM uploads WHERE id=?', basename(event.image_url));
+  if (!upload || !['image/png', 'image/jpeg', 'image/gif', 'image/webp'].includes(upload.mime)) {
+    return 'The approved event photo is not available.';
+  }
+  return null;
+}
+
+const FOLLOW_UP_TERMINAL = {
+  applications: ['accepted', 'rejected', 'declined', 'completed', 'archived'],
+  enquiries: ['resolved', 'closed', 'archived']
+};
+
+async function staffAssignment(value) {
+  if (value === null || value === '') return null;
+  const id = str(value, 'Assigned staff', 80, true);
+  const staff = await getOne('users', id);
+  if (!staff?.active || staff.deleted_at || !['admin', 'coordinator'].includes(staff.role) || !(await ownerAccessAllowed(staff))) {
+    fail(400, 'Choose an active coordinator or administrator.');
+  }
+  return id;
+}
+
+function followUpDate(value) {
+  if (value === null || value === '') return null;
+  if (typeof value !== 'string' || !/^(?!0000)\d{4}-\d{2}-\d{2}$/.test(value)) {
+    fail(400, 'Enter a valid follow-up date (YYYY-MM-DD).');
+  }
+  const time = Date.parse(`${value}T00:00:00.000Z`);
+  if (!Number.isFinite(time) || new Date(time).toISOString().slice(0, 10) !== value) {
+    fail(400, 'Enter a valid follow-up date (YYYY-MM-DD).');
+  }
+  return value;
+}
+
 export function person(data) {
   return {
     name: str(data.name, 'Name', 120, true),
@@ -131,12 +236,12 @@ export function ensureConsent(p) {
   return p;
 }
 
-export function applicationData(input, publicOnly = true) {
+export async function applicationData(input, publicOnly = true) {
   const personData = ensureConsent(person(input));
   return {
     ...personData,
     role: choice(input.role, 'Role', ['volunteer', 'member', 'mentor', 'membership', 'intern', 'internship']),
-    program_id: reference('programs', input.program_id, false, publicOnly),
+    program_id: await reference('programs', input.program_id, false, publicOnly),
     message: str(input.message, 'Message', 4000)
   };
 }
@@ -150,17 +255,17 @@ export function enquiryData(input) {
   };
 }
 
-export function registrationData(input, eventId) {
+export async function registrationData(input, eventId) {
   return {
     ...ensureConsent(person(input)),
-    event_id: reference('events', eventId, true)
+    event_id: await reference('events', eventId, true)
   };
 }
 
-export function generateRescueCaseCode() {
+export async function generateRescueCaseCode() {
   for (let i = 0; i < 8; i++) {
     const code = `JPF-RES-${randomBytes(2).toString('hex').toUpperCase()}`;
-    const existing = db.prepare('SELECT id FROM rescue_cases WHERE case_code=?').get(code);
+    const existing = await qGet('SELECT id FROM rescue_cases WHERE case_code=?', code);
     if (!existing) return code;
   }
   return `JPF-RES-${randomBytes(4).toString('hex').toUpperCase()}`;
@@ -177,7 +282,6 @@ export function rescueReportData(input) {
   const species = str(input.species, 'Species', 120, true);
   const conditionSummary = str(input.condition_summary, 'Condition summary', 2000, true);
   const urgency = choice(input.urgency || 'medium', 'Urgency', ['low', 'medium', 'high', 'critical']);
-  const photoUrl = safeUrl(input.photo_url, 'Photo URL');
   const consent = flag(input.consent ?? false, 'Consent');
   if (!consent) {
     fail(400, 'Please provide consent before submitting.');
@@ -193,13 +297,59 @@ export function rescueReportData(input) {
     reporter_phone: reporterPhone,
     summary: conditionSummary,
     notes: reporterEmail ? `Reporter email: ${reporterEmail}` : '',
-    image_url: photoUrl,
-    consent_confirmed: 1,
+    image_url: '',
+    consent_confirmed: 0,
     published: 0
   };
 }
 
-export function validateContent(entity, input, old, user) {
+function validateRescueUpdate(input, result, old, user) {
+  const merged = { ...old, ...result };
+  if (old && 'case_code' in result && result.case_code !== old.case_code) {
+    fail(400, 'A rescue case reference cannot be changed.');
+  }
+  if (user.role !== 'admin') {
+    if ('image_url' in result && result.image_url !== (old?.image_url || '')) {
+      fail(403, 'Only administrators can change private rescue images.');
+    }
+    if (['published', 'consent_confirmed', 'public_area', 'public_summary'].some((key) => Object.hasOwn(input, key))) {
+      fail(403, 'Only administrators can approve or change public rescue details.');
+    }
+    if (old?.published && merged.species !== old.species) {
+      fail(403, 'Only administrators can edit a published species.');
+    }
+  }
+  delete result.resolved_at;
+  if ('status' in result) {
+    if (result.status === 'closed') {
+      result.resolved_at = old?.status === 'closed' && old.resolved_at ? old.resolved_at : new Date().toISOString();
+    } else if (result.status !== 'archived') {
+      result.resolved_at = null;
+    }
+  }
+  if (!merged.published) return;
+  const area = str(merged.public_area, 'Public area', 100, true);
+  const summary = str(merged.public_summary, 'Public summary', 500, true);
+  const species = str(merged.species, 'Species', 120, true);
+  const normalize = (value) => String(value || '').normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
+  const privateText = [merged.location, merged.summary, merged.notes, merged.reported_by, merged.reporter_phone]
+    .map(normalize)
+    .filter(Boolean);
+  for (const value of [area, summary, species]) {
+    const clean = normalize(value);
+    if (
+      privateText.some((raw) => clean === raw || (raw.length >= 5 && clean.includes(raw))) ||
+      /@|https?:|www\.|(?:\d[\s()+.-]*){7,}/iu.test(clean)
+    ) {
+      fail(400, 'Use a reviewed general area, species and summary without private details or contact information.');
+    }
+  }
+  if (!/^[\p{L}\p{M} '\u2019-]+$/u.test(species)) {
+    fail(400, 'Use a species name without addresses, links or numbers before publishing.');
+  }
+}
+
+export async function validateContent(entity, input, old, user) {
   const result = {};
   const tableFields = fields[entity];
 
@@ -207,22 +357,29 @@ export function validateContent(entity, input, old, user) {
     if (!(key in input)) continue;
     let value = input[key];
 
-    if (key === 'published' || key === 'consent_confirmed' || key === 'active' || key === 'consent') {
+    if (key === 'published' || key === 'consent_confirmed' || key === 'active' || key === 'consent' || key === 'image_consent_confirmed') {
       value = flag(value, key);
     } else if (key === 'program_id') {
-      value = reference('programs', value);
+      value = await reference('programs', value);
     } else if (key === 'event_id') {
-      value = reference('events', value, true);
+      value = await reference('events', value, true);
     } else if (key === 'campaign_id') {
-      value = reference('campaigns', value);
+      value = await reference('campaigns', value);
     } else if (key === 'assigned_to') {
-      value = reference('users', value);
+      if (value !== old?.assigned_to) value = await staffAssignment(value);
+    } else if (['start_at', 'end_at', 'registration_until'].includes(key)) {
+      value = eventTimestamp(value, key.replaceAll('_', ' '));
+    } else if (key === 'follow_up_at') {
+      value = followUpDate(value);
+    } else if (key === 'public_area' || key === 'public_summary') {
+      value = str(value, key.replaceAll('_', ' '), key === 'public_area' ? 100 : 500);
     } else if (key === 'email') {
       value = email(value, entity !== 'donations');
     } else if (key === 'phone' || key === 'reporter_phone') {
       value = phone(value);
     } else if (['image_url', 'url'].includes(key)) {
-      value = safeUrl(value, key);
+      value = await safeUrl(value, key);
+      if (entity !== 'rescue_cases' && value !== old?.[key]) await rejectPrivateRescueUpload(value);
     } else if (key === 'capacity') {
       value = numeric(value, key, { min: 0, max: 100000, integer: true });
     } else if (key === 'value') {
@@ -239,6 +396,10 @@ export function validateContent(entity, input, old, user) {
       value = state(value, entity);
     } else if (key === 'urgency') {
       value = choice(value, 'Urgency', ['low', 'medium', 'high', 'critical']);
+    } else if (key === 'priority' && entity === 'enquiries') {
+      value = choice(value, 'Priority', ['low', 'normal', 'high', 'urgent']);
+    } else if (key === 'tag' && entity === 'enquiries') {
+      value = str(value, 'Tag', 80);
     } else if (key === 'role' && entity === 'users') {
       value = choice(value, 'Role', roles);
     } else if (key === 'role' && entity === 'applications') {
@@ -261,7 +422,8 @@ export function validateContent(entity, input, old, user) {
     } else if (key === 'password_hash') {
       continue;
     } else {
-      const maxLen = key === 'body' ? 30000 : ['message', 'notes', 'description', 'summary', 'bio', 'donor_address'].includes(key) ? 5000 : 500;
+      const maxLen =
+        key === 'body' ? 30000 : ['message', 'notes', 'description', 'summary', 'bio', 'donor_address'].includes(key) ? 5000 : 500;
       const isRequired = ['title', 'name', 'label', 'reference'].includes(key);
       value = str(value, key.replaceAll('_', ' '), maxLen, isRequired);
     }
@@ -274,7 +436,23 @@ export function validateContent(entity, input, old, user) {
     result.password_hash = passwordHash(p);
   }
 
+  if (entity === 'rescue_cases') validateRescueUpdate(input, result, old, user);
+  if (entity === 'events' && 'image_url' in result && result.image_url !== (old?.image_url || '') && !('image_consent_confirmed' in result)) {
+    result.image_consent_confirmed = 0;
+  }
+  if (FOLLOW_UP_TERMINAL[entity]?.includes(result.status ?? old?.status)) {
+    result.follow_up_at = null;
+  }
   const merged = { ...(old || {}), ...result };
+  if (entity === 'events' && (merged.start_at || merged.end_at || merged.registration_until)) {
+    if (!eventScheduleValid(merged)) {
+      fail(400, 'Provide both start and end times, with the end after the start and registration deadline no later than the end.');
+    }
+    result.date = merged.date = new Date(Date.parse(merged.start_at) + 330 * 60000).toISOString().slice(0, 10);
+    if (merged.published && merged.image_url && (!merged.image_consent_confirmed || !merged.image_alt?.trim())) {
+      fail(400, 'Published scheduled event photos require confirmed consent and descriptive alternative text.');
+    }
+  }
   const required =
     {
       programs: ['title'],
@@ -306,7 +484,7 @@ export function validateContent(entity, input, old, user) {
   }
 
   if (!old && entity === 'rescue_cases' && !merged.case_code) {
-    result.case_code = merged.case_code = generateRescueCaseCode();
+    result.case_code = merged.case_code = await generateRescueCaseCode();
   }
 
   for (const key of required) {
@@ -338,8 +516,11 @@ export function validateContent(entity, input, old, user) {
       if (entity === 'events' && (!merged.date || !merged.location || !merged.capacity)) {
         fail(400, 'Published events require date, location and a positive capacity.');
       }
-      if (merged.program_id && !getOne('programs', merged.program_id)?.published) {
-        fail(400, 'Publish the linked program first.');
+      if (merged.program_id) {
+        const prog = await getOne('programs', merged.program_id);
+        if (!prog?.published || prog?.deleted_at) {
+          fail(400, 'Publish the linked program first.');
+        }
       }
     }
   }
@@ -354,7 +535,7 @@ export function validateContent(entity, input, old, user) {
   return result;
 }
 
-export function settingsPatch(input) {
+export async function settingsPatch(input) {
   const allowed = [
     'name',
     'tagline',
@@ -384,12 +565,13 @@ export function settingsPatch(input) {
     } else if (key === 'phone') {
       out[key] = phone(input[key]);
     } else if (['logo_url', 'hero_image'].includes(key)) {
-      out[key] = safeUrl(input[key], key);
+      out[key] = await safeUrl(input[key], key);
+      await rejectPrivateRescueUpload(out[key]);
       if (out[key].startsWith('/uploads/') && !/\.(?:png|jpg|webp|gif)$/.test(out[key])) {
         fail(400, 'Brand images must use a supported image format.');
       }
     } else if (key === 'instagramUrl' || key === 'instagramReelUrl') {
-      const u = safeUrl(input[key], 'Instagram URL');
+      const u = await safeUrl(input[key], 'Instagram URL');
       if (u) {
         if (!u.startsWith('https://')) fail(400, 'Enter an official Instagram HTTPS URL.');
         const parsed = new URL(u);
@@ -415,7 +597,7 @@ export function settingsPatch(input) {
     }
   }
 
-  const merged = { ...getOne('settings', 'main'), ...out };
+  const merged = { ...(await getOne('settings', 'main')), ...out };
   if (merged.hero_image && !merged.hero_alt) {
     fail(400, 'Please describe the approved hero photograph using alternative text.');
   }

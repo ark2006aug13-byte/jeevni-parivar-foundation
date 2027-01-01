@@ -2,6 +2,18 @@
 
 Date: 26 December 2026. Local implementation only; no deployment/hosting/domain configured.
 
+## V2.4 completion — 28 December 2026
+
+- `npm test` passed 49 checks. The suite verifies v4-to-v9 migration, report snapshots and analytics, offline donation acknowledgments, invitation acceptance and suspension, owner password rotation, staff session revocation, and assistant proposal freshness and approval.
+- Syntax, backend smoke, Chrome desktop/mobile browser acceptance, and the disposable backup/restore drill passed. The browser reopened a saved report link, loaded analytics, approved an owner proposal, and accepted a limited-role staff invitation. No live accounts, external model service, or production environment were used.
+
+## V2.5 stabilization — 28 December 2026
+
+- `npm run check`, `npm test` (46 passing), and `npm run test:backend` passed. Coverage includes unpublished media and rescue attachment privacy, redacted exports, hostname validation, migrations, role boundaries and operations reporting.
+- `npm run test:browser` passed in Chrome at desktop and mobile viewport sizes. It exercised keyboard skip links, dialog and menu focus, staff navigation, operations reporting with CSV and PDF, and the existing public and staff workflows.
+- `npm run test:restore` passed. It restored a downloaded database snapshot and matching uploads into a second instance, verified database integrity, and confirmed recovered access, records, private file bytes and session invalidation.
+- This verification used disposable local data. Hosted TLS, storage persistence and cutover, independent security review, and real-device and screen-reader testing remain launch checks. See the [release readiness plan](RELEASE-READINESS.md) and [recovery guide](BACKUP-RESTORE.md).
+
 ## Follow-up implementation and verification (26 December 2026)
 
 - Visual update: six AI-generated illustrative photos were added to `public/media/` as separate 512×512 optimized JPEGs. The five program cards and detail pages use contextual fallbacks; the community concept appears on Home and About. Approved program photos override generated imagery. All six assets loaded successfully in the actual in-app browser; the updated test suite passed 21/21 checks.

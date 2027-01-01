@@ -1,3 +1,4 @@
+import { isIP } from 'node:net';
 import { fail } from '../utils/http.mjs';
 
 const DEFAULT_HOST_RE = /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?$/i;
@@ -23,7 +24,7 @@ export function headers(res) {
   res.setHeader('Referrer-Policy', 'no-referrer');
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()');
   res.setHeader('Content-Security-Policy', CSP_POLICY);
-  if (process.env.JPF_SECURE_COOKIE === '1') {
+  if (process.env.JPF_SECURE_COOKIE === '1' || process.env.VERCEL === '1') {
     res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   }
 }
@@ -48,7 +49,12 @@ export function hostAllowed(host) {
   }
   if (process.env.RAILWAY_ENVIRONMENT || process.env.RAILWAY_PROJECT_ID) {
     allowed.push('healthcheck.railway.app');
-    if (hostnameOnly.endsWith('.up.railway.app')) return true;
+  }
+  if (process.env.VERCEL === '1' || process.env.VERCEL_URL) {
+    for (const v of [process.env.VERCEL_URL, process.env.VERCEL_BRANCH_URL, process.env.VERCEL_PROJECT_PRODUCTION_URL]) {
+      if (v) allowed.push(v.toLowerCase());
+    }
+    allowed.push('jeevniparivarfoundation.org', 'www.jeevniparivarfoundation.org');
   }
 
   if (!allowed.length) {
@@ -62,11 +68,15 @@ export function verifyOrigin(req) {
   if (!hostAllowed(req.headers.host)) {
     fail(400, 'Invalid local host.');
   }
+  const httpsEnabled =
+    process.env.JPF_SECURE_COOKIE === '1' ||
+    process.env.VERCEL === '1' ||
+    req.headers['x-forwarded-proto'] === 'https';
   const origin = req.headers.origin;
   if (
     origin &&
     origin !== `http://${req.headers.host}` &&
-    !(process.env.JPF_SECURE_COOKIE === '1' && origin === `https://${req.headers.host}`)
+    !(httpsEnabled && origin === `https://${req.headers.host}`)
   ) {
     fail(403, 'Cross-origin request blocked.');
   }
@@ -75,9 +85,25 @@ export function verifyOrigin(req) {
   }
 }
 
+function clientIp(req) {
+  if (process.env.JPF_TRUST_PROXY === '1' || process.env.VERCEL === '1') {
+    const xff = req.headers['x-forwarded-for'];
+    const raw = Array.isArray(xff) ? xff.join(',') : xff;
+    if (typeof raw === 'string' && raw.trim()) {
+      for (const part of raw.split(',')) {
+        const candidate = part.trim();
+        if (isIP(candidate) !== 0) {
+          return candidate;
+        }
+      }
+    }
+  }
+  return req.socket?.remoteAddress || 'local';
+}
+
 export function rate(req, bucket, limit, windowMs) {
   const now = Date.now();
-  const ip = req.socket.remoteAddress || 'local';
+  const ip = clientIp(req);
   const key = `${bucket}:${ip}`;
   let entry = limiter.get(key);
   if (!entry || entry.reset <= now) {

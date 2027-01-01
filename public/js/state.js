@@ -117,6 +117,8 @@ export const state = {
     programs: basePrograms.map((p) => ({ ...p, local: true })),
     projects: [],
     events: [],
+    featuredEvent: null,
+    homepage: null,
     media: [],
     stories: [],
     metrics: [],

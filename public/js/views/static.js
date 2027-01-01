@@ -3,6 +3,7 @@
  */
 
 import { contactFields, enquiryForm, formEnd, textarea } from '../forms.js';
+import { t } from '../i18n.js';
 import { roles, state } from '../state.js';
 import {
   banner,
@@ -13,7 +14,7 @@ import {
   empty,
   esc,
   eventOpen,
-  formatDate,
+  formatEventDate,
   heading,
   hrefPage,
   idOf,
@@ -22,68 +23,114 @@ import {
   section,
   text
 } from '../utils.js';
-import { fundTransparencyHtml, impactCalculatorHtml } from './donate.js';
+import { campaignsSectionHtml, fundTransparencyHtml, impactCalculatorHtml } from './donate.js';
 import { docsList, impactMetrics, roleCards } from './home.js';
 
 export function about() {
   const d = state.data;
   return (
-    banner('About the foundation', 'Jaha Jeevan, Wahan Jeevni.') +
+    banner(t('about.title', 'About the foundation'), 'Jaha Jeevan, Wahan Jeevni.') +
     section(
-      `<div class="split align-start"><div class="copy"><h2>Our purpose</h2><p>${esc(
+      `<div class="split align-start"><div class="copy"><h2>${esc(
+        t('about.purposeTitle', 'Our purpose')
+      )}</h2><p>${esc(
         text(d.settings.mission) ||
-          'Jeevni Parivar Foundation focuses on social welfare, community development and environmental responsibility.'
+          t(
+            'about.purposeFallback',
+            'Jeevni Parivar Foundation focuses on social welfare, community development and environmental responsibility.'
+          )
       )}</p>${
-        d.settings.vision ? `<h3>Our vision</h3><p>${esc(d.settings.vision)}</p>` : ''
-      }<a class="text-link" href="#/programs">Explore our focus areas ↗</a></div><div class="about-values">${communityImage()}<div><h3>Compassion</h3><p>Caring for life and community.</p></div><div><h3>Dignity</h3><p>Valuing individuals and their potential.</p></div><div><h3>Opportunity</h3><p>Supporting learning, empowerment and participation.</p></div><div><h3>Action</h3><p>Advancing environmental and social responsibility.</p></div></div></div>`
+        d.settings.vision
+          ? `<h3>${esc(t('about.visionTitle', 'Our vision'))}</h3><p>${esc(d.settings.vision)}</p>`
+          : ''
+      }<a class="text-link" href="#/programs">${esc(
+        t('about.exploreCta', 'Explore our focus areas')
+      )} ↗</a></div><div class="about-values">${communityImage()}<div><h3>${esc(
+        t('about.v1Title', 'Compassion')
+      )}</h3><p>${esc(t('about.v1Desc', 'Caring for life and community.'))}</p></div><div><h3>${esc(
+        t('about.v2Title', 'Dignity')
+      )}</h3><p>${esc(
+        t('about.v2Desc', 'Valuing individuals and their potential.')
+      )}</p></div><div><h3>${esc(t('about.v3Title', 'Opportunity'))}</h3><p>${esc(
+        t('about.v3Desc', 'Supporting learning, empowerment and participation.')
+      )}</p></div><div><h3>${esc(t('about.v4Title', 'Action'))}</h3><p>${esc(
+        t('about.v4Desc', 'Advancing environmental and social responsibility.')
+      )}</p></div></div></div>`
     ) +
     section(
-      `${heading('Our team')}${
+      `${heading(t('about.teamTitle', 'Our team'))}${
         d.team.length
           ? `<div class="team-grid">${d.team
               .map(
-                (t) =>
+                (member) =>
                   `<article class="content-card">${cardImage(
-                    t,
-                    'Profile photograph pending'
-                  )}<div class="card-copy"><h3>${esc(t.name)}</h3><p>${esc(t.role)}</p>${
-                    t.bio ? `<p>${esc(t.bio)}</p>` : ''
-                  }</div></article>`
+                    member,
+                    t('common.photoPending', 'Profile photograph pending')
+                  )}<div class="card-copy"><h3>${esc(member.name)}</h3><p>${esc(
+                    member.role
+                  )}</p>${member.bio ? `<p>${esc(member.bio)}</p>` : ''}</div></article>`
               )
               .join('')}</div>`
           : empty(
-              'Leadership & team',
-              'Verified team information will appear here after approval.'
+              t('about.teamEmptyTitle', 'Leadership & team'),
+              t('about.teamEmptyDesc', 'Verified team information will appear here after approval.')
             )
       }`,
       'soft'
     ) +
-    section(`${heading('Transparency & documents')}${docsList()}`)
+    section(`${heading(t('about.docsTitle', 'Transparency & documents'))}${docsList()}`)
   );
 }
 
 export function impact() {
   return (
-    banner('Our impact', 'Transparent, documented reporting on approved foundation activities.') +
+    banner(
+      t('impact.title', 'Our impact'),
+      t('impact.desc', 'Transparent, documented reporting on approved foundation activities.')
+    ) +
     section(impactMetrics()) +
+    campaignsSectionHtml() +
     section(
-      `${heading('Impact estimator & fund transparency', 'Understand how community support translates into programmes.')}<div class="calc-grid">${impactCalculatorHtml()}${fundTransparencyHtml()}</div>`,
+      `${heading(
+        t('impact.calcHeading', 'Impact estimator & fund transparency'),
+        t('impact.calcIntro', 'Understand how community support translates into programmes.')
+      )}<div class="calc-grid">${impactCalculatorHtml()}${fundTransparencyHtml()}</div>`,
       'soft'
     ) +
-    section(`${heading('Reports and evidence')}${docsList()}`)
+    section(`${heading(t('impact.reportsHeading', 'Reports and evidence'))}${docsList()}`)
   );
 }
 
 export function reports() {
-  return banner('Reports & transparency', 'Public documents approved by the foundation.') + section(docsList());
+  return (
+    banner(
+      t('reports.title', 'Reports & transparency'),
+      t('reports.desc', 'Public documents approved by the foundation.')
+    ) + section(docsList())
+  );
 }
 
 export function getInvolved() {
   return (
-    banner('Get involved', 'Give your time, contribute your expertise or support community initiatives.') +
+    banner(
+      t('involved.title', 'Get involved'),
+      t(
+        'involved.desc',
+        'Give your time, contribute your expertise or support community initiatives.'
+      )
+    ) +
     section(roleCards()) +
     section(
-      `<div class="cta-band"><div><h2>Collaborate with the foundation.</h2><p>Institutions, businesses and community organisations can contact us for collaboration.</p></div><a class="btn dark" href="#/partnerships">CSR & partnership enquiries ↗</a></div>`,
+      `<div class="cta-band"><div><h2>${esc(
+        t('involved.collabTitle', 'Collaborate with the foundation.')
+      )}</h2><p>${esc(
+        t(
+          'involved.collabDesc',
+          'Institutions, businesses and community organisations can contact us for collaboration.'
+        )
+      )}</p></div><a class="btn dark" href="#/partnerships">${esc(
+        t('involved.collabCta', 'CSR & partnership enquiries')
+      )} ↗</a></div>`,
       'soft'
     )
   );
@@ -94,17 +141,39 @@ export function apply(role, params) {
   if (!r) return notFound();
   const wanted = params.get('program');
   const livePrograms = state.data.programs.filter((p) => !p.local);
+  const roleTitle = t(`roles.${role}.title`, r.title);
+  const roleHeading = t(`roles.${role}.heading`, r.heading);
+  const roleDesc = t(`roles.${role}.description`, r.description);
+  const roleButton = t(`roles.${role}.button`, r.button);
 
   return (
-    banner(r.button, r.description, r.title, '<a href="#/get-involved">Get involved</a>') +
+    banner(
+      roleButton,
+      roleDesc,
+      roleTitle,
+      `<a href="#/get-involved">${esc(t('involved.title', 'Get involved'))}</a>`
+    ) +
     section(
       `<div class="form-layout"><div class="form-copy"><h2>${esc(
-        r.heading
+        roleHeading
       )}</h2><p>${esc(
-        r.description
-      )}</p><p>Your application will be sent to the foundation for review. Submission does not guarantee selection.</p><a class="text-link" href="#/programs">Explore the focus areas ↗</a></div><form class="form" data-form="application" data-role="${esc(
+        roleDesc
+      )}</p><p>${esc(
+        t(
+          'apply.reviewNote',
+          'Your application will be sent to the foundation for review. Submission does not guarantee selection.'
+        )
+      )}</p><a class="text-link" href="#/programs">${esc(
+        t('about.exploreCta', 'Explore the focus areas')
+      )} ↗</a></div><form class="form" data-form="application" data-role="${esc(
         role
-      )}"><h3>${esc(r.title)} application</h3>${contactFields()}<label>Area of interest<select name="program_id"><option value="">Any focus area / no preference</option>${livePrograms
+      )}"><h3>${esc(roleTitle)} ${esc(
+        t('apply.appSuffix', 'application')
+      )}</h3>${contactFields()}<label>${esc(
+        t('apply.interestLabel', 'Area of interest')
+      )}<select name="program_id"><option value="">${esc(
+        t('apply.anyArea', 'Any focus area / no preference')
+      )}</option>${livePrograms
         .map(
           (p) =>
             `<option value="${esc(idOf(p))}"${
@@ -112,10 +181,10 @@ export function apply(role, params) {
             }>${esc(displayTitle(p))}</option>`
         )
         .join('')}</select></label>${textarea(
-        'Tell us about your interests, experience or availability',
+        t('apply.msgLabel', 'Tell us about your interests, experience or availability'),
         'message',
-        'Tell us how you would like to contribute.'
-      )}${formEnd('Submit application')}</form></div>`
+        t('apply.msgPh', 'Tell us how you would like to contribute.')
+      )}${formEnd(t('apply.submit', 'Submit application'))}</form></div>`
     )
   );
 }
@@ -124,13 +193,13 @@ export function register(event) {
   if (!event) return notFound();
   if (!eventOpen(event)) {
     return (
-      banner('Registration closed') +
+      banner(t('register.closedTitle', 'Registration closed')) +
       section(
         empty(
-          'This event is not accepting registrations',
-          'Browse other available opportunities.',
+          t('register.closedEmptyTitle', 'This event is not accepting registrations'),
+          t('register.closedEmptyDesc', 'Browse other available opportunities.'),
           '#/events',
-          'View events'
+          t('programs.viewEvents', 'View events')
         )
       )
     );
@@ -138,24 +207,33 @@ export function register(event) {
 
   return (
     banner(
-      'Register for ' + displayTitle(event),
-      [formatDate(event.date), event.location].filter(Boolean).join(' · '),
-      'Register',
-      `<a href="${hrefPage('events', event)}">Event details</a>`
+      `${t('register.prefix', 'Register for')} ${displayTitle(event)}`,
+      [formatEventDate(event), event.location].filter(Boolean).join(' · '),
+      t('register.breadcrumb', 'Register'),
+      `<a href="${hrefPage('events', event)}">${esc(
+        t('register.eventDetails', 'Event details')
+      )}</a>`
     ) +
     section(
       `<div class="form-layout"><div class="form-copy"><h2>${esc(
         displayTitle(event)
       )}</h2><p>${esc(
-        event.summary || 'Submit your details to request participation.'
-      )}</p><p>Registration is subject to any applicable capacity and eligibility requirements.</p>${metaMarkup(
+        event.summary || t('register.defaultSummary', 'Submit your details to request participation.')
+      )}</p><p>${esc(
+        t(
+          'register.eligibility',
+          'Registration is subject to any applicable capacity and eligibility requirements.'
+        )
+      )}</p>${metaMarkup(
         [
-          ['Date', formatDate(event.date)],
-          ['Location', event.location]
+          [t('common.date', 'Date'), formatEventDate(event)],
+          [t('common.location', 'Location'), event.location]
         ].filter((x) => x[1])
       )}</div><form class="form" data-form="event" data-id="${esc(
         idOf(event)
-      )}"><h3>Event registration</h3>${contactFields()}${formEnd('Register')}</form></div>`
+      )}"><h3>${esc(
+        t('register.formTitle', 'Event registration')
+      )}</h3>${contactFields()}${formEnd(t('register.submit', 'Register'))}</form></div>`
     )
   );
 }
@@ -164,19 +242,27 @@ export function contact(type = 'general') {
   const csr = type === 'csr';
   return (
     banner(
-      csr ? 'Partner with us' : 'Contact us',
+      csr ? t('contact.csrTitle', 'Partner with us') : t('contact.title', 'Contact us'),
       csr
-        ? 'Share a proposed collaboration or CSR enquiry.'
-        : 'For general enquiries, volunteering, partnerships and project information.'
+        ? t('contact.csrDesc', 'Share a proposed collaboration or CSR enquiry.')
+        : t(
+            'contact.desc',
+            'For general enquiries, volunteering, partnerships and project information.'
+          )
     ) +
     section(
-      `<div class="form-layout"><div class="form-copy"><h2>${
-        csr ? 'Meaningful collaboration.' : 'Let’s start a conversation.'
-      }</h2><p>${
+      `<div class="form-layout"><div class="form-copy"><h2>${esc(
         csr
-          ? 'We welcome enquiries from organisations interested in exploring community initiatives and responsible partnerships.'
-          : 'Send a message to connect with the foundation.'
-      }</p>${contactDetails()}</div>${enquiryForm(type)}</div>`
+          ? t('contact.csrHeading', 'Meaningful collaboration.')
+          : t('home.contactTitle', 'Let’s start a conversation.')
+      )}</h2><p>${esc(
+        csr
+          ? t(
+              'contact.csrBody',
+              'We welcome enquiries from organisations interested in exploring community initiatives and responsible partnerships.'
+            )
+          : t('contact.body', 'Send a message to connect with the foundation.')
+      )}</p>${contactDetails()}</div>${enquiryForm(type)}</div>`
     )
   );
 }
@@ -193,10 +279,10 @@ export function policy(slug) {
   const title = approved
     ? displayTitle(approved)
     : {
-        privacy: 'Privacy policy',
-        terms: 'Terms & conditions',
-        'donation-policy': 'Donation policy'
-      }[slug] || 'Policy';
+        privacy: t('policy.privacy', 'Privacy policy'),
+        terms: t('policy.terms', 'Terms & conditions'),
+        'donation-policy': t('policy.donation', 'Donation policy')
+      }[slug] || t('policy.fallback', 'Policy');
 
   return (
     banner(title) +
@@ -204,10 +290,13 @@ export function policy(slug) {
       approved
         ? `<p class="richtext policy-body">${esc(approved.body)}</p>`
         : empty(
-            'Policy pending approval',
-            'The foundation has not yet published an approved policy for this page. Please contact the foundation for information.',
+            t('policy.pendingTitle', 'Policy pending approval'),
+            t(
+              'policy.pendingDesc',
+              'The foundation has not yet published an approved policy for this page. Please contact the foundation for information.'
+            ),
             '#/contact',
-            'Contact us'
+            t('footer.contactUs', 'Contact us')
           )
     )
   );
@@ -216,11 +305,16 @@ export function policy(slug) {
 export function notFound() {
   return (
     banner(
-      'This page is unavailable',
-      'The page may have moved or the content may not be published.'
+      t('notFound.title', 'This page is unavailable'),
+      t('notFound.desc', 'The page may have moved or the content may not be published.')
     ) +
     section(
-      empty('Find your way back', 'Explore the foundation’s areas of work.', '#/', 'Back to homepage')
+      empty(
+        t('notFound.emptyTitle', 'Find your way back'),
+        t('notFound.emptyDesc', 'Explore the foundation’s areas of work.'),
+        '#/',
+        t('notFound.emptyCta', 'Back to homepage')
+      )
     )
   );
 }

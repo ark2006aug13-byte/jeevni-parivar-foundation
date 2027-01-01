@@ -16,3 +16,15 @@
 - Modularized `admin/admin.js` into `admin/js/*`, fixed `exportCsv()` CSRF & `analyst` role permissions, added SVG charts, bulk actions, image previews, audit diff viewer, and keyboard shortcuts.
 - Modularized `public/site.js` into `public/js/*`, optimized hero image (`public-hero.jpg`, ~184.5 KB), fixed WCAG AA contrast & `postForm()` validation, added `#/rescue`, `#/donate` impact calculator, and `EN | हिं` toggle.
 - Created persistent `.agents/` Head + 7-Specialist team with per-agent memory.
+
+### 2026-12-26 — Cloud Provisioning & 8th Permanent Agent (`jpf-devops-deploy`)
+- Added `jpf-devops-deploy` as the permanent 8th specialist in `.agents/registry.json`.
+- GitHub repo live at `https://github.com/ark2006aug13-byte/jeevni-parivar-foundation`.
+- Supabase Postgres (`oueplyykbmlvalobpqdw`, `ap-south-1`) provisioned and migrated cleanly.
+- Railway deployment ready in repo (`Dockerfile`, `railway.json`), blocked only by Railway account trial expiry (`"Your trial has expired. Please select a plan to continue using Railway."`).
+
+### 2026-12-30 — Phase 2 Full-Stack Audit & Improvements Completed
+- Synced Supabase Postgres (`oueplyykbmlvalobpqdw`) with `db.mjs` v9 via `supabase/migrations/004_sync_v4_to_v9.sql` and added `.github/workflows/ci.yml`.
+- Added `PATCH /api/admin/profile`, `GET/POST /api/admin/notifications*`, `ETag`/`304` on `/api/public`, `JPF_TRUST_PROXY=1` rate limiting, and `POST /api/rescue-reports` photo upload.
+- Upgraded Admin Panel (self-service password, outbox viewer/retry, `#filterEvent`, `#filterUrgency`, 80G donation fields, campaign progress bars, Print Roster, `askConfirm()`) and Public Frontend (rescue photo upload, campaign progress cards, search indexing, removed unused `public-hero.png`).
+- Verified `npm run check` (73 files), `npm test` (51/51), `npm run test:backend`, and `npm run test:restore` all passing.

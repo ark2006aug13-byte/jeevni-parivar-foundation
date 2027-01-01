@@ -1,7 +1,7 @@
 import { state } from '../state.js';
-import { CONFIG, statusLists } from '../config/collections.js';
+import { CONFIG, statusLists, followUpEntities, terminalStatuses } from '../config/collections.js';
 import { canDelete, canPublish, canWrite, canWriteRecord, roleNames } from '../rbac.js';
-import { $, columnLabel, emptyState, formatDate, h, icon, statusBadge, truncate, valueOf } from '../utils.js';
+import { $, columnLabel, emptyState, formatDate, h, icon, indiaToday, statusBadge, truncate, valueOf } from '../utils.js';
 
 /**
  * Format a single table cell value based on column semantics.
@@ -14,7 +14,20 @@ export function cell(row, key, primary = false) {
       localImage ? `<img class="media-thumb" src="${h(row.url)}" alt="" loading="lazy">` : icon('media', 'stat-icon')
     }<span>${h(truncate(value, 100) || '—')}</span></div>`;
   }
-  if (['status', 'published', 'active', 'urgency'].includes(key)) return statusBadge(value);
+  if (state.route === 'users' && key === 'active' && state.user?.isOwner === true) return String(row.id) === String(state.user.id) ? '<span class="status green">Owner login</span>' : '<span class="status amber">Sign-in blocked</span>';
+  if (state.route === 'donations' && key === 'status' && value === 'pending') return '<span class="status amber">Recorded · awaiting review</span>';
+  if (['status', 'published', 'active', 'urgency', 'priority'].includes(key)) return statusBadge(value);
+  if (key === 'follow_up_at') {
+    const overdue = value && value < indiaToday() && !terminalStatuses[state.route]?.includes(row.status);
+    return `${h(formatDate(value))}${overdue ? ' <span class="status red">Overdue</span>' : ''}`;
+  }
+  if (state.route === 'events' && key === 'start_at') {
+    const raw = row.start_at || row.date;
+    if (!raw) return '-';
+    if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return h(formatDate(raw));
+    const parsed = new Date(raw);
+    return Number.isNaN(parsed.valueOf()) ? h(raw) : h(new Intl.DateTimeFormat('en-IN', {timeZone:'Asia/Kolkata', dateStyle:'medium', timeStyle:'short'}).format(parsed));
+  }
   if (key === 'date' || key === 'start_date' || key === 'end_date' || key === 'created_at' || key === 'updated_at') {
     return h(formatDate(value, key === 'created_at' || String(value).includes('T')));
   }
@@ -27,7 +40,13 @@ export function cell(row, key, primary = false) {
   if (['amount', 'goal_amount', 'raised_amount'].includes(key) && value !== '') {
     const num = Number(value);
     if (Number.isFinite(num)) {
-      return h(new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 }).format(num));
+      const formatted = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 }).format(num);
+      if (state.route === 'campaigns' && key === 'raised_amount') {
+        const goal = Number(row.goal_amount) || 0;
+        const pct = goal > 0 ? Math.min(100, Math.round((num / goal) * 100)) : 0;
+        return `<div class="campaign-progress-cell"><span>${h(formatted)} (${pct}%)</span><progress max="100" value="${pct}" aria-label="${pct}% of goal"></progress></div>`;
+      }
+      return h(formatted);
     }
   }
   if (['summary', 'description', 'bio', 'source', 'alt'].includes(key)) return h(truncate(value) || '—');
@@ -56,7 +75,7 @@ export function renderBulkBar() {
 
   const config = CONFIG[route];
   const hasStatus = Boolean(statusLists[route]) && canWrite(route);
-  const hasPublished = config.fields.some((f) => f.key === 'published') && canPublish();
+  const hasPublished = route !== 'rescue_cases' && config.fields.some((f) => f.key === 'published') && canPublish();
   const statuses = statusLists[route] || [];
 
   bar.hidden = false;
@@ -102,8 +121,11 @@ export function drawTable() {
   const showChecks = canBulkOperate(route);
 
   const hasActiveFilters =
+    (route === 'rescue_cases' && state.rescueQueue !== 'all') ||
+    (followUpEntities.includes(route) && state.followUpQueue !== 'all') ||
     Boolean(state.search.trim()) ||
     state.filterStatus !== 'all' ||
+    (route === 'enquiries' && state.filterPriority !== 'all') ||
     state.filterPublished !== 'all' ||
     state.filterProgram !== 'all';
 
@@ -145,7 +167,8 @@ export function drawTable() {
               .map((row) => {
                 const rowId = String(row.id);
                 const checked = state.selected.has(rowId);
-                const showReceipt = route === 'donations' && ['verified', 'completed'].includes(row.status);
+                const showAcknowledgment = route === 'donations' && ['verified', 'completed'].includes(row.status) &&
+                  row.notes?.trim() && row.currency === 'INR' && row.amount > 0 && row.reference?.trim();
                 const showDelete =
                   canDelete(route) &&
                   !(route === 'users' && rowId === String(state.user.id)) &&
@@ -168,12 +191,12 @@ export function drawTable() {
                   <td data-label="Actions">
                     <div class="record-actions">
                       ${
-                        showReceipt
-                          ? `<a class="button subtle" href="/api/admin/donations/${h(rowId)}/receipt" target="_blank" rel="noopener">Receipt</a>`
+                        showAcknowledgment
+                          ? `<a class="button subtle" href="/api/admin/donations/${h(rowId)}/receipt" target="_blank" rel="noopener">Acknowledgment</a>`
                           : ''
                       }
                       <button class="button subtle" data-action="edit" data-id="${h(rowId)}">${
-                        canWriteRecord(route, row) ? 'Edit' : 'View'
+                        canWriteRecord(route, row) ? (route === 'donations' && row.status === 'pending' ? 'Reconcile' : 'Edit') : 'View'
                       }</button>
                       ${
                         showDelete

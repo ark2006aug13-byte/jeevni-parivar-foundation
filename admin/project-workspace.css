@@ -1,0 +1,45 @@
+.pw-workspace{display:grid;grid-template-columns:minmax(280px,0.9fr) minmax(320px,1.1fr);gap:20px;align-items:start}
+.pw-project-list,.pw-detail{padding:20px;min-width:0}
+.pw-filter{display:grid;grid-template-columns:1fr 0.8fr auto;gap:10px;align-items:end}
+.pw-workspace label{display:grid;gap:6px;font-size:.82rem;font-weight:600;color:#34483d;min-width:0}
+.pw-workspace input,.pw-workspace select{width:100%;min-width:0;box-sizing:border-box;border:1px solid #ccd8cf;border-radius:8px;padding:9px 10px;background:white;color:#21382b;font:inherit}
+.pw-workspace input:focus-visible,.pw-workspace select:focus-visible,.pw-project:focus-visible{outline:2px solid #39714c;outline-offset:2px}
+.pw-project-cards{display:grid;gap:10px;margin:12px 0}
+.pw-project{width:100%;min-width:0;background:#fff;border:1px solid #dce5df;border-radius:13px;padding:15px;display:grid;gap:8px;text-align:left;cursor:pointer;color:#203b2c;transition:border-color .15s,background .15s}
+.pw-project:hover,.pw-project.pw-selected{background:#f2f8f3;border-color:#549767}
+.pw-project.pw-selected{box-shadow:inset 3px 0 0 #426f51}
+.pw-card-heading,.pw-card-footer,.pw-progress-caption{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.pw-card-heading>strong{font-size:1rem;overflow-wrap:anywhere}
+.pw-program,.pw-card-assignee,.pw-card-footer,.pw-progress-caption,.pw-hint,.pw-milestones-heading p{font-size:.79rem;color:#536b5b;margin:0;line-height:1.5;overflow-wrap:anywhere}
+.pw-progress-caption{margin-top:5px}
+.pw-progress-caption strong{color:#214a31}
+.pw-project progress,.pw-progress-unrecorded{height:7px;width:100%;display:block;border:0;border-radius:8px;background:#e5ede7;overflow:hidden;accent-color:#3c7852}
+.pw-project progress::-webkit-progress-bar{background:#e5ede7;border-radius:8px}
+.pw-project progress::-webkit-progress-value{background:#3c7852;border-radius:8px}
+.pw-progress-unrecorded{background:repeating-linear-gradient(135deg,#e9eee9 0px,#e9eee9 5px,#f8faf8 5px,#f8faf8 10px)}
+.pw-overdue{font-weight:600;color:#9e4c32}
+.pw-pagination{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;font-size:.8rem}
+.pw-detail-shell{min-width:0}
+.pw-detail-header{display:flex;justify-content:space-between;align-items:start;gap:12px;margin-bottom:8px}
+.pw-detail-header h2{margin:4px 0;font-size:1.4rem;overflow-wrap:anywhere}
+.pw-detail-header p{margin:0;color:#536b5b;overflow-wrap:anywhere}
+.pw-tracking,.pw-new-milestone,.pw-milestone-list{border-top:1px solid #e4ebe6;margin-top:20px;padding-top:18px;display:grid;gap:12px}
+.pw-detail h3{font-size:1rem;margin:0;color:#253e2f}
+.pw-field-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.pw-full{grid-column:1/-1}
+.pw-tracking .button,.pw-new-milestone .button{justify-self:start}
+.pw-form-error{margin:0;font-size:.81rem;color:#ab3b32;overflow-wrap:anywhere}
+.pw-form-error:empty{display:none}
+.pw-milestones-heading{margin-top:24px}
+.pw-milestone-list{margin-top:10px;padding-top:0;border:0;gap:10px}
+.pw-milestone{border:1px solid #dbe5df;border-radius:10px;padding:12px;background:#fbfdfb;display:grid;gap:10px;grid-template-columns:1fr 1fr}
+.pw-milestone-done{border-color:#a8ccae;background:#f3f9f3}
+.pw-milestone .pw-check{display:flex;align-items:center;grid-column:1/-1}
+.pw-milestone .pw-check input{width:auto;accent-color:#386c49}
+.pw-milestone-actions,.pw-milestone .pw-form-error{grid-column:1/-1}
+.pw-milestone-actions{display:flex;gap:8px;flex-wrap:wrap}
+.pw-empty{padding:28px 16px;text-align:center;color:#546b5b;overflow-wrap:anywhere}
+.pw-empty h2{font-size:1.15rem;margin-bottom:6px}
+@media(max-width:1180px){.pw-filter{grid-template-columns:1fr 1fr}.pw-filter .button{grid-column:1/-1;justify-self:start}.pw-project-list,.pw-detail{padding:15px}}
+@media(max-width:900px){.pw-workspace{grid-template-columns:1fr}}
+@media(max-width:480px){.pw-filter,.pw-field-grid,.pw-milestone{grid-template-columns:1fr}.pw-project-list,.pw-detail{padding:12px}.pw-detail-header{flex-wrap:wrap}}

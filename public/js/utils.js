@@ -3,6 +3,7 @@
  */
 
 import { defaultSettings, programConcepts, state } from './state.js';
+import { getLang, t } from './i18n.js';
 
 export const $ = (selector, root = document) => root.querySelector(selector);
 export const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
@@ -69,31 +70,63 @@ export function validDate(date) {
 export function formatDate(date) {
   const d = validDate(date);
   if (!d) return '';
-  return new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium' }).format(d);
+  return new Intl.DateTimeFormat(getLang() === 'hi' ? 'hi-IN' : 'en-IN', { dateStyle: 'medium' }).format(d);
+}
+
+export function formatEventDateTime(date) {
+  const d = validDate(date);
+  if (!d) return '';
+  return new Intl.DateTimeFormat(getLang() === 'hi' ? 'hi-IN' : 'en-IN', {
+    dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata'
+  }).format(d) + ' IST';
+}
+
+export function formatEventDate(event) {
+  if (event?.start_at) {
+    return [formatEventDateTime(event.start_at), formatEventDateTime(event.end_at)]
+      .filter(Boolean).join(' – ');
+  }
+  const d = validDate(event?.date);
+  return d ? new Intl.DateTimeFormat(getLang() === 'hi' ? 'hi-IN' : 'en-IN', {
+    dateStyle: 'medium', timeZone: 'Asia/Kolkata'
+  }).format(d) : '';
 }
 
 export function isPast(event) {
+  if (event?.end_at) {
+    const end = validDate(event.end_at);
+    return end ? end.getTime() <= Date.now() : false;
+  }
   const raw = text(event?.date);
   const d = validDate(raw);
   if (!d) return false;
   if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
-    const today = new Date();
-    const local = [
-      today.getFullYear(),
-      String(today.getMonth() + 1).padStart(2, '0'),
-      String(today.getDate()).padStart(2, '0')
-    ].join('-');
-    return raw < local;
+    const indiaDate = new Intl.DateTimeFormat('en-CA', {
+      year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'Asia/Kolkata'
+    }).formatToParts(new Date());
+    const part = (name) => indiaDate.find((p) => p.type === name)?.value;
+    return raw < `${part('year')}-${part('month')}-${part('day')}`;
   }
   return d.getTime() < Date.now();
 }
 
-export function eventOpen(event) {
+export function eventUpcoming(event) {
   return (
-    Boolean(validDate(event?.date)) &&
+    Boolean(validDate(event?.start_at || event?.date)) &&
     !isPast(event) &&
-    !['cancelled', 'canceled', 'completed', 'closed'].includes(text(event.status).toLowerCase())
+    !['cancelled', 'canceled', 'completed'].includes(text(event.status).toLowerCase())
   );
+}
+
+export function eventOpen(event) {
+  if (!eventUpcoming(event) || text(event.status).toLowerCase() === 'closed') return false;
+  // Timed events must honor the API's computed eligibility, including capacity.
+  if (typeof event.registration_open === 'boolean' && !event.registration_open) return false;
+  if (event.registration_until) {
+    const deadline = validDate(event.registration_until);
+    if (!deadline || deadline.getTime() <= Date.now()) return false;
+  }
+  return true;
 }
 
 export function shortText(value, n = 146) {
@@ -132,7 +165,7 @@ export function imageMarkup(src, alt) {
 
 export function cardImage(item, label = 'Image pending approval', color = '#3a5841') {
   const src = item?.image_url || item?.photo_url || item?.url;
-  const image = imageMarkup(src, item?.alt || displayTitle(item));
+  const image = imageMarkup(src, item?.image_alt || item?.alt || displayTitle(item));
   return `<div class="card-image ${image ? '' : 'placeholder-image'}"${
     image ? '' : ` style="--card-color:${color}"`
   }>${image || `<span class="placeholder-label">${esc(label)}</span>`}</div>`;
@@ -142,7 +175,7 @@ export function conceptImage(file, description) {
   return `<div class="card-image concept-image">${imageMarkup(
     '/media/' + file,
     'Illustrative concept: ' + description
-  )}<span class="concept-label">Illustrative image</span></div>`;
+  )}<span class="concept-label">${esc(t('common.illustrative', 'Illustrative image'))}</span></div>`;
 }
 
 export function programImage(program, color = '#3a5841') {
@@ -182,7 +215,9 @@ export function section(body, extra = '') {
 }
 
 export function banner(title, description = '', label = title, parent = '') {
-  return `<section class="page-banner"><div class="shell"><div class="page-breadcrumb"><a href="#/">Home</a><span aria-hidden="true">/</span>${
+  return `<section class="page-banner"><div class="shell"><div class="page-breadcrumb"><a href="#/">${esc(
+    t('common.home', 'Home')
+  )}</a><span aria-hidden="true">/</span>${
     parent ? `${parent}<span aria-hidden="true">/</span>` : ''
   }<span>${esc(label)}</span></div><h1>${esc(title)}</h1>${
     description ? `<p>${esc(description)}</p>` : ''
@@ -205,17 +240,28 @@ export function instagramPanel() {
     instagramUrl(state.data.settings.instagramReelUrl, 'reel') ||
     instagramUrl(defaultSettings.instagramReelUrl, 'reel');
   if (!profile && !reel) return '';
-  return `<div class="instagram-panel"><div><p class="eyebrow">Instagram</p><h3>Connect with the foundation.</h3><p>Explore the profile or watch the reel on Instagram. Both links open in a new tab.</p></div><div class="instagram-actions">${
+  return `<div class="instagram-panel"><div><p class="eyebrow">${esc(
+    t('instagram.eyebrow', 'Instagram')
+  )}</p><h3>${esc(t('instagram.title', 'Connect with the foundation.'))}</h3><p>${esc(
+    t(
+      'instagram.desc',
+      'Explore the profile or watch the reel on Instagram. Both links open in a new tab.'
+    )
+  )}</p></div><div class="instagram-actions">${
     reel
       ? `<a class="btn primary" href="${esc(
           reel
-        )}" target="_blank" rel="noopener noreferrer" aria-label="Watch the supplied reel on Instagram (opens a new tab)">Watch the reel <span aria-hidden="true">&#8599;</span></a>`
+        )}" target="_blank" rel="noopener noreferrer" aria-label="Watch the supplied reel on Instagram (opens a new tab)">${esc(
+          t('instagram.watchReel', 'Watch the reel')
+        )} <span aria-hidden="true">&#8599;</span></a>`
       : ''
   }${
     profile
       ? `<a class="btn secondary" href="${esc(
           profile
-        )}" target="_blank" rel="noopener noreferrer" aria-label="View the foundation's Instagram profile (opens a new tab)">View profile <span aria-hidden="true">&#8599;</span></a>`
+        )}" target="_blank" rel="noopener noreferrer" aria-label="View the foundation's Instagram profile (opens a new tab)">${esc(
+          t('instagram.viewProfile', 'View profile')
+        )} <span aria-hidden="true">&#8599;</span></a>`
       : ''
   }</div></div>`;
 }
@@ -227,15 +273,21 @@ export function contactDetails() {
   const address = text(s.address);
   const links = [];
   if (email && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
-    links.push(`<p><strong>Email</strong><br><a href="mailto:${esc(email)}">${esc(email)}</a></p>`);
+    links.push(
+      `<p><strong>${esc(t('common.email', 'Email'))}</strong><br><a href="mailto:${esc(
+        email
+      )}">${esc(email)}</a></p>`
+    );
   }
   if (phone) {
     links.push(
-      `<p><strong>Phone</strong><br><a href="tel:${esc(phone.replace(/[^+\d]/g, ''))}">${esc(phone)}</a></p>`
+      `<p><strong>${esc(t('common.phone', 'Phone'))}</strong><br><a href="tel:${esc(
+        phone.replace(/[^+\d]/g, '')
+      )}">${esc(phone)}</a></p>`
     );
   }
   if (address) {
-    links.push(`<p><strong>Address</strong><br>${esc(address)}</p>`);
+    links.push(`<p><strong>${esc(t('common.address', 'Address'))}</strong><br>${esc(address)}</p>`);
   }
   return links.length ? `<div class="contact-details">${links.join('')}</div>` : '';
 }

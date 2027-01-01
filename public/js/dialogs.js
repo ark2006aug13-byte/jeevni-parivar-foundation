@@ -2,6 +2,7 @@
  * Search dialog (with cached index and 180ms debounced input), lightbox modal, and mobile menu.
  */
 
+import { t } from './i18n.js';
 import { state } from './state.js';
 import {
   $,
@@ -25,14 +26,37 @@ export function searchIndex() {
     ['Program', 'programs', d.programs],
     ['Project', 'projects', d.projects],
     ['Event', 'events', d.events],
-    ['Story', 'stories', d.stories]
+    ['Story', 'stories', d.stories],
+    ['Campaign', 'donate', d.campaigns || []]
   ]
     .flatMap(([label, kind, items]) =>
       items.map((x) => ({
         label,
-        href: hrefPage(kind, x),
+        href: kind === 'donate' ? '#/donate' : hrefPage(kind, x),
         name: displayTitle(x),
         summary: x.summary || x.body || ''
+      }))
+    )
+    .concat(
+      (d.rescue_cases || []).map((c) => ({
+        label: 'Rescue',
+        href: '#/rescue',
+        name: `${c.case_code || 'Case'} — ${c.species || 'Animal'}`,
+        summary: `${c.public_area || c.location || ''} ${c.public_summary || c.condition_summary || ''}`
+      }))
+    )
+    .concat(
+      (d.campaigns || []).map((c) => ({
+        label: 'Campaign',
+        href: '#/donate',
+        name: displayTitle(c),
+        summary: c.summary || c.body || ''
+      })),
+      (d.rescue_cases || []).map((r) => ({
+        label: 'Rescue case',
+        href: '#/rescue',
+        name: `${text(r.species) || 'Animal'}${r.case_code ? ` (${r.case_code})` : ''}`,
+        summary: [r.location, r.condition_summary || r.summary].filter(Boolean).join(' · ')
       }))
     )
     .concat([
@@ -104,7 +128,7 @@ export function runSearch() {
             }</small></a>`
         )
         .join('')
-    : '<p>No matches. Try searching for a focus area or activity.</p>';
+    : `<p>${esc(t('dialog.searchEmpty', 'No matches. Try searching for a focus area or activity.'))}</p>`;
 }
 
 export function openDialog(dialog) {
@@ -124,7 +148,7 @@ export function showMedia(id) {
   const m = state.data.media.find((x) => sameId(idOf(x), id));
   if (!m || !safeUrl(m.url) || !lightbox) return;
 
-  $('#lightboxTitle').textContent = displayTitle(m) || 'Gallery item';
+  $('#lightboxTitle').textContent = displayTitle(m) || t('common.galleryItem', 'Gallery item');
   const isVideo = text(m.type).toLowerCase().includes('video');
   $('#lightboxContent').innerHTML = `${
     isVideo

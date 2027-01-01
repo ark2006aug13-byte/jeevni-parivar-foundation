@@ -30,37 +30,58 @@ const STATUS_FILTERS = [
   ['all', 'All statuses'],
   ['reported', 'Reported'],
   ['triaged', 'Triaged'],
-  ['in_treatment', 'In Treatment'],
-  ['foster', 'Foster'],
-  ['adopted', 'Adopted'],
-  ['released', 'Released']
+  ['in_care', 'In care'],
+  ['rescued', 'Rescued'],
+  ['rehabilitated', 'Rehabilitated'],
+  ['released', 'Released'],
+  ['closed', 'Closed'],
+  ['archived', 'Archived']
 ];
 
 function rescueForm() {
   return `<form class="form" data-form="rescue"><h3>${esc(
     t('rescue.formTitle', 'Report an animal in distress')
-  )}</h3>${field('Your name', 'reporter_name', { autocomplete: 'name' })}<div class="form-row">${field(
-    'Phone number',
+  )}</h3>${field(t('form.name', 'Your name'), 'reporter_name', { autocomplete: 'name' })}<div class="form-row">${field(
+    t('form.phone', 'Phone number'),
     'reporter_phone',
-    { type: 'tel', required: false, autocomplete: 'tel', max: 35, placeholder: 'Phone or email required' }
-  )}${field('Email address', 'reporter_email', {
+    {
+      type: 'tel',
+      required: false,
+      autocomplete: 'tel',
+      max: 35,
+      placeholder: t('rescue.phoneOrEmail', 'Phone or email required')
+    }
+  )}${field(t('form.email', 'Email address'), 'reporter_email', {
     type: 'email',
     required: false,
     autocomplete: 'email',
     max: 180
-  })}</div><div class="form-row">${field('Species', 'species', {
+  })}</div><div class="form-row">${field(t('rescue.species', 'Species'), 'species', {
     max: 120,
-    placeholder: 'e.g. Dog, Cat, Cow, Bird'
-  })}<label>Urgency<select name="urgency" required>${URGENCY_OPTIONS.map(
-    ([val, label]) => `<option value="${val}">${esc(label)}</option>`
-  ).join('')}</select></label></div>${field('Exact location / landmark', 'location', {
-    max: 300,
-    placeholder: 'Street, neighbourhood, city or pin code'
-  })}${textarea(
-    'Condition summary',
+    placeholder: t('rescue.speciesPh', 'e.g. Dog, Cat, Cow, Bird')
+  })}<label>${esc(t('rescue.urgency', 'Urgency'))}<select name="urgency" required>${URGENCY_OPTIONS.map(
+    ([val, label]) => `<option value="${val}">${esc(t(`rescue.urgency.${val}`, label))}</option>`
+  ).join('')}</select></label></div>${field(
+    t('rescue.location', 'Exact location / landmark'),
+    'location',
+    {
+      max: 300,
+      placeholder: t('rescue.locationPh', 'Street, neighbourhood, city or pin code')
+    }
+  )}${textarea(
+    t('rescue.condition', 'Condition summary'),
     'condition_summary',
-    'Describe visible injuries, behaviour, and whether the animal is in a safe spot.'
-  )}${formEnd(t('rescue.submit', 'Submit rescue report'))}</form>`;
+    t(
+      'rescue.conditionPh',
+      'Describe visible injuries, behaviour, and whether the animal is in a safe spot.'
+    )
+  )}<label>${esc(
+    t('rescue.photoLabel', 'Photo of the animal (PNG, JPEG, WebP, max 5 MB)')
+  )} <span class="field-note">${esc(
+    t('common.optional', 'Optional')
+  )}</span><input type="file" name="photo" accept="image/png,image/jpeg,image/webp"></label>${formEnd(
+    t('rescue.submit', 'Submit rescue report')
+  )}</form>`;
 }
 
 export function rescueCaseCard(item) {
@@ -78,20 +99,27 @@ export function rescueCaseCard(item) {
   )}<div class="card-copy"><div class="badge-row"><span class="badge badge-code">${esc(
     code
   )}</span><span class="badge badge-urgency badge-urgency-${esc(urgency)}">${esc(
-    statusLabel(urgency)
+    t(`rescue.urgencyFilter.${urgency}`, statusLabel(urgency))
   )}</span><span class="badge badge-status badge-status-${esc(status)}">${esc(
-    statusLabel(status)
+    t(`rescue.filter.${status}`, statusLabel(status))
   )}</span></div><h3>${esc(species)}${location ? ` · ${esc(location)}` : ''}</h3>${
     summary ? `<p>${esc(summary)}</p>` : ''
-  }${dateText ? `<div class="meta">Reported ${esc(dateText)}</div>` : ''}</div></article>`;
+  }${
+    dateText
+      ? `<div class="meta">${esc(t('rescue.reportedOn', 'Reported'))} ${esc(dateText)}</div>`
+      : ''
+  }</div></article>`;
 }
 
 export function rescueCasesGrid(cases) {
   return cases.length
     ? `<div class="content-grid rescue-grid">${cases.map(rescueCaseCard).join('')}</div>`
     : empty(
-        'No published rescue cases yet',
-        'Verified rescue, treatment, foster and adoption updates will appear here once published by our team.'
+        t('rescue.noCasesTitle', 'No published rescue cases yet'),
+        t(
+          'rescue.noCasesDesc',
+          'Verified rescue, treatment, foster and adoption updates will appear here once published by our team.'
+        )
       );
 }
 
@@ -104,16 +132,72 @@ export function rescue() {
         'rescue.desc',
         'Report an injured or distressed animal in your neighbourhood or follow active recovery and adoption cases.'
       ),
-      'Rescue',
-      '<a href="#/programs/animal-welfare">Animal Welfare</a>'
+      t('rescue.breadcrumb', 'Rescue'),
+      `<a href="#/programs/animal-welfare">${esc(
+        t('rescue.programLink', 'Animal Welfare')
+      )}</a>`
     ) +
     section(
-      `<div class="form-layout"><div class="form-copy"><h2>Every life deserves timely care.</h2><p>Share accurate location details and a phone number or email so our rescue volunteers can coordinate triage and veterinary care.</p><div class="notice"><strong>Emergency note:</strong> If an animal is in immediate traffic danger, please move them to a safe roadside spot only if it is safe for you to do so.</div><div class="small-info"><p><strong>What happens next</strong>Your report generates a tracking case code and is routed to our animal welfare coordinators.</p><p><strong>Adoption &amp; foster</strong>Published cases marked <em>Foster</em> or <em>Adopted</em> show ongoing community care outcomes.</p></div></div>${rescueForm()}</div>`
+      `<div class="form-layout"><div class="form-copy"><h2>${esc(
+        t('rescue.formTitle', 'Report an animal in distress')
+      )}</h2><p>${esc(
+        t('rescue.infoText', 'Share the location and a phone number or email so staff can follow up.')
+      )}</p><div class="notice">${esc(
+        t(
+          'rescue.notice',
+          'This form records a report. It does not dispatch emergency help or guarantee a response time. For urgent help, contact a local animal rescue service directly.'
+        )
+      )}</div><p>${esc(
+        t(
+          'rescue.receiptNote',
+          'Keep your case code and private tracking token. You can check the status below even if your case is not published.'
+        )
+      )}</p></div>${rescueForm()}</div>`
     ) +
     section(
-      `${heading(t('rescue.casesTitle', 'Active & recent rescue cases'))}<div class="list-tools"><label class="sr-only" for="rescueSearch">Search rescue cases</label><input id="rescueSearch" type="search" placeholder="Search by case code, species or location…" autocomplete="off"><label class="sr-only" for="rescueStatusFilter">Case status</label><select id="rescueStatusFilter">${STATUS_FILTERS.map(
-        ([val, label]) => `<option value="${val}">${esc(label)}</option>`
-      ).join('')}</select><label class="sr-only" for="rescueUrgencyFilter">Urgency</label><select id="rescueUrgencyFilter"><option value="all">All urgencies</option><option value="critical">Critical</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select><p id="rescueSummary" class="result-summary" role="status"></p></div><div id="rescueResults">${rescueCasesGrid(
+      `<div class="form-layout"><div class="form-copy"><h2>${esc(
+        t('rescue.trackTitle', 'Track a rescue report')
+      )}</h2><p>${esc(
+        t(
+          'rescue.trackIntro',
+          'Use both details from your original receipt to see the case status and last update.'
+        )
+      )}</p></div>
+      <form class="form" data-form="rescue-track" method="post" autocomplete="off">
+        ${field(t('rescue.code', 'Case code'), 'case_code', { autocomplete: 'off' })}
+        ${field(t('rescue.token', 'Private tracking token'), 'tracking_token', {
+          type: 'password',
+          autocomplete: 'off',
+          max: 256
+        })}
+        <button class="btn primary" type="submit">${esc(
+          t('rescue.trackSubmit', 'Check status')
+        )}</button>
+        <div class="form-status" role="status" aria-live="polite"></div>
+      </form></div>`
+    ) +
+    section(
+      `${heading(t('rescue.casesTitle', 'Active & recent rescue cases'))}<div class="list-tools"><label class="sr-only" for="rescueSearch">${esc(
+        t('rescue.searchPh', 'Search rescue cases')
+      )}</label><input id="rescueSearch" type="search" placeholder="${esc(
+        t('rescue.searchPh', 'Search by case code, species or location…')
+      )}" autocomplete="off"><label class="sr-only" for="rescueStatusFilter">${esc(
+        t('common.status', 'Case status')
+      )}</label><select id="rescueStatusFilter">${STATUS_FILTERS.map(
+        ([val, label]) => `<option value="${val}">${esc(t(`rescue.filter.${val}`, label))}</option>`
+      ).join('')}</select><label class="sr-only" for="rescueUrgencyFilter">${esc(
+        t('rescue.urgency', 'Urgency')
+      )}</label><select id="rescueUrgencyFilter"><option value="all">${esc(
+        t('rescue.urgencyFilter.all', 'All urgencies')
+      )}</option><option value="critical">${esc(
+        t('rescue.urgencyFilter.critical', 'Critical')
+      )}</option><option value="high">${esc(
+        t('rescue.urgencyFilter.high', 'High')
+      )}</option><option value="medium">${esc(
+        t('rescue.urgencyFilter.medium', 'Medium')
+      )}</option><option value="low">${esc(
+        t('rescue.urgencyFilter.low', 'Low')
+      )}</option></select><p id="rescueSummary" class="result-summary" role="status"></p></div><div id="rescueResults">${rescueCasesGrid(
         cases
       )}</div>`,
       'soft'
@@ -148,10 +232,16 @@ export function bindRescueFilters() {
 
     resultsEl.innerHTML = filtered.length
       ? `<div class="content-grid rescue-grid">${filtered.map(rescueCaseCard).join('')}</div>`
-      : '<div class="empty-results"><h3>No rescue cases match these filters.</h3><p>Try clearing the status or search filter.</p></div>';
+      : `<div class="empty-results"><h3>${esc(
+          t('rescue.noMatchTitle', 'No rescue cases match these filters.')
+        )}</h3><p>${esc(
+          t('rescue.noMatchDesc', 'Try clearing the status or search filter.')
+        )}</p></div>`;
     if (summaryEl) {
       summaryEl.textContent = `${filtered.length} ${
-        filtered.length === 1 ? 'case' : 'cases'
+        filtered.length === 1
+          ? t('rescue.caseWord', 'case')
+          : t('rescue.casesWord', 'cases')
       }`;
     }
   };
@@ -160,6 +250,10 @@ export function bindRescueFilters() {
   statusEl?.addEventListener('change', update);
   urgencyEl?.addEventListener('change', update);
   if (summaryEl) {
-    summaryEl.textContent = `${allCases.length} ${allCases.length === 1 ? 'case' : 'cases'}`;
+    summaryEl.textContent = `${allCases.length} ${
+      allCases.length === 1
+        ? t('rescue.caseWord', 'case')
+        : t('rescue.casesWord', 'cases')
+    }`;
   }
 }

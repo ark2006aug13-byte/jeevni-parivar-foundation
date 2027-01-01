@@ -2,10 +2,10 @@
  * Form templates, client-side validation with aria-invalid feedback, and submission handlers.
  */
 
-import { formatSubmitError, submitJson } from './api.js';
+import { formatSubmitError, submitFormData, submitJson } from './api.js';
 import { t } from './i18n.js';
 import { enquiryTypes } from './state.js';
-import { $, esc, showToast, text } from './utils.js';
+import { $, esc, formatDate, showToast, statusLabel, text } from './utils.js';
 
 export function field(label, name, opts = {}) {
   const type = opts.type || 'text';
@@ -22,7 +22,9 @@ export function field(label, name, opts = {}) {
     .filter(Boolean)
     .join(' ');
   return `<label>${esc(label)} ${
-    req ? '<span class="sr-only">(required)</span>' : '<span class="field-note">Optional</span>'
+    req
+      ? `<span class="sr-only">${esc(t('common.requiredSr', '(required)'))}</span>`
+      : `<span class="field-note">${esc(t('common.optional', 'Optional'))}</span>`
   }<input ${attrs}></label>`;
 }
 
@@ -30,14 +32,23 @@ export function textarea(label, name, placeholder = '', opts = {}) {
   const req = opts.required !== false;
   const max = opts.max || 2000;
   return `<label>${esc(label)} ${
-    req ? '<span class="sr-only">(required)</span>' : '<span class="field-note">Optional</span>'
+    req
+      ? `<span class="sr-only">${esc(t('common.requiredSr', '(required)'))}</span>`
+      : `<span class="field-note">${esc(t('common.optional', 'Optional'))}</span>`
   }<textarea name="${esc(name)}" maxlength="${max}" ${req ? 'required' : ''} placeholder="${esc(
     placeholder
   )}"></textarea></label>`;
 }
 
 export function consent() {
-  return `<label class="consent"><input type="checkbox" name="consent" value="true" required><span>I agree that the foundation may process my contact details to respond to this request. <a href="#/policies/privacy">Privacy information.</a></span></label>`;
+  return `<label class="consent"><input type="checkbox" name="consent" value="true" required><span>${esc(
+    t(
+      'form.consent',
+      'I agree that the foundation may process my contact details to respond to this request.'
+    )
+  )} <a href="#/policies/privacy">${esc(
+    t('form.privacyLink', 'Privacy information.')
+  )}</a></span></label>`;
 }
 
 export function formEnd(label) {
@@ -69,12 +80,14 @@ export function enquiryForm(defaultType = 'general') {
   )}<select name="type" required>${enquiryTypes
     .map(
       ([val, label]) =>
-        `<option value="${val}"${val === defaultType ? ' selected' : ''}>${esc(label)}</option>`
+        `<option value="${val}"${val === defaultType ? ' selected' : ''}>${esc(
+          t(`form.enquiryType.${val}`, label)
+        )}</option>`
     )
     .join('')}</select></label>${textarea(
     t('form.message', 'Message'),
     'message',
-    'How can we help?'
+    t('form.messagePh', 'How can we help?')
   )}${formEnd(t('form.submitEnquiry', 'Submit enquiry'))}</form>`;
 }
 
@@ -116,7 +129,7 @@ export async function postForm(form) {
   if (!form.checkValidity()) {
     markInvalidFields(form);
     form.reportValidity();
-    formStatus(form, 'Please complete all required fields.', true);
+    formStatus(form, t('form.requiredError', 'Please complete all required fields.'), true);
     return;
   }
 
@@ -129,6 +142,10 @@ export async function postForm(form) {
   };
 
   switch (form.dataset.form) {
+    case 'rescue-track':
+      endpoint = '/api/rescue-reports/track';
+      body = { case_code: text(fields.case_code), tracking_token: text(fields.tracking_token) };
+      break;
     case 'application':
       endpoint = '/api/applications';
       body = {
@@ -166,7 +183,7 @@ export async function postForm(form) {
         const emailEl = form.querySelector('[name="reporter_email"]');
         phoneEl?.setAttribute('aria-invalid', 'true');
         emailEl?.setAttribute('aria-invalid', 'true');
-        formStatus(form, 'Please provide a phone number or email address.', true);
+        formStatus(form, t('form.contactRequired', 'Please provide a phone number or email address.'), true);
         phoneEl?.focus();
         return;
       }
@@ -178,12 +195,42 @@ export async function postForm(form) {
   const button = $('button[type=submit]', form);
   button.disabled = true;
   const label = button.innerHTML;
-  button.textContent = 'Submitting…';
+  button.textContent = t('form.submitting', 'Submitting…');
 
   try {
-    const result = await submitJson(endpoint, body);
+    let result;
+    const photoInput = form.dataset.form === 'rescue' ? form.querySelector('input[type="file"][name="photo"]') : null;
+    const photoFile = photoInput?.files?.[0] || null;
+    if (photoFile && photoFile.size > 0) {
+      const fd = new FormData();
+      for (const [k, v] of Object.entries(body)) fd.append(k, String(v));
+      fd.append('photo', photoFile);
+      result = await submitFormData(endpoint, fd);
+    } else {
+      result = await submitJson(endpoint, body);
+    }
+    if (form.dataset.form === 'rescue-track') {
+      if (!result.case_code || !result.status) throw new Error('No case status returned. Please try again.');
+      form.reset();
+      const updated = formatDate(result.updated_at);
+      formStatus(form, `Case ${result.case_code} · ${statusLabel(result.status)}${updated ? ' · Updated ' + updated : ''}`);
+      return;
+    }
     form.reset();
     form.querySelectorAll('[aria-invalid]').forEach((el) => el.removeAttribute('aria-invalid'));
+    if (form.dataset.form === 'rescue') {
+      const receipt = result.case_code ? 'Case code: ' + result.case_code + '. ' : '';
+      const instruction = result.tracking_token
+        ? 'Save this code and private tracking token before leaving. Private tracking token: '
+        : 'Use the private tracking token from your original receipt. If you do not have it, contact the foundation.';
+      formStatus(form, 'Report recorded. This does not confirm dispatch. ' + receipt + instruction);
+      if (result.tracking_token) {
+        const token = document.createElement('code');
+        token.textContent = result.tracking_token;
+        $('.form-status', form).append(token);
+      }
+      return;
+    }
     const refPart = result.case_code
       ? ` Case code: ${result.case_code}.`
       : result.id
@@ -195,7 +242,7 @@ export async function postForm(form) {
   } catch (error) {
     const msg = formatSubmitError(error);
     formStatus(form, msg, true);
-    showToast(msg, true);
+    if (form.dataset.form !== 'rescue-track') showToast(msg, true);
   } finally {
     button.disabled = false;
     button.innerHTML = label;

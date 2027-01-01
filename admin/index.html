@@ -8,6 +8,11 @@
   <meta name="theme-color" content="#14281d">
   <title>Staff Workspace · Jeevni Parivar Foundation</title>
   <link rel="stylesheet" href="/admin/admin.css">
+  <link rel="stylesheet" href="/admin/media-library.css">
+  <link rel="stylesheet" href="/admin/project-workspace.css">
+  <link rel="stylesheet" href="/admin/volunteer-workspace.css">
+  <link rel="stylesheet" href="/admin/event-workspace.css">
+  <link rel="stylesheet" href="/admin/operations-analytics.css">
   <script type="module" src="/admin/admin.js"></script>
 </head>
 <body>
@@ -19,7 +24,18 @@
       <div class="login-hero"><div class="login-art" aria-hidden="true"><span></span><span></span><span></span></div><p class="eyebrow">Staff workspace</p><h1>Good work.<br>Better together.</h1><p>Manage the information, opportunities and community work that make the Foundation's mission possible.</p></div>
       <span class="login-footer">Jaha Jeevan, Wahan Jeevni.</span>
     </section>
-    <section class="login-panel"><div class="login-inner"><a class="back-link" href="/">← Public website</a><h2>Welcome back</h2><p>Sign in with your authorised staff account.</p><form id="loginForm" class="form-stack"><label for="loginEmail">Email address</label><input id="loginEmail" type="email" name="email" autocomplete="username" placeholder="name@example.org" required><label for="loginPassword">Password</label><div class="password-wrap"><input id="loginPassword" type="password" name="password" autocomplete="current-password" required><button class="text-button" id="showPassword" type="button" aria-label="Show password">Show</button></div><p id="loginError" class="form-error" role="alert" hidden></p><button class="button primary login-submit" type="submit">Sign in <span aria-hidden="true">→</span></button></form><p class="staff-note">Staff access only. If you need an account, contact your Foundation administrator.</p></div></section>
+    <section class="login-panel"><div class="login-inner"><a class="back-link" href="/">← Public website</a><h2>Welcome back</h2><p>Sign in with your authorised staff account.</p><form id="loginForm" class="form-stack"><label for="loginEmail">Email address</label><input id="loginEmail" type="email" name="email" autocomplete="username" placeholder="name@example.org" required><label for="loginPassword">Password</label><div class="password-wrap"><input id="loginPassword" type="password" name="password" autocomplete="current-password" required><button class="text-button" id="showPassword" type="button" aria-label="Show password">Show</button></div><p id="loginError" class="form-error" role="alert" hidden></p><button class="button primary login-submit" type="submit">Sign in <span aria-hidden="true">→</span></button></form>
+      <p id="invitationAccepted" role="status"></p>
+      <details class="staff-note"><summary>Accept a staff invitation</summary>
+        <form id="acceptInvitation" class="form-stack">
+          <label for="invitedEmail">Invited email</label><input id="invitedEmail" name="email" type="email" required>
+          <label for="invitedCode">One-time code</label><input id="invitedCode" name="code" type="password" autocomplete="one-time-code" required>
+          <label for="invitedPassword">Choose a password (15 characters or more)</label><input id="invitedPassword" name="password" type="password" autocomplete="new-password" minlength="15" maxlength="128" required>
+          <p id="inviteAcceptanceStatus" role="alert"></p>
+          <button class="button secondary" type="submit">Accept invitation</button>
+        </form>
+      </details>
+    </div></section>
   </main>
   <div id="app" class="app" hidden>
     <aside class="sidebar" aria-label="Workspace navigation" id="sidebar"><a class="brand" href="#overview"><span class="brand-mark" aria-hidden="true">J</span><span>Jeevni Parivar<small>FOUNDATION</small></span></a><div class="workspace-label">STAFF WORKSPACE</div><nav id="navigation"></nav><div class="sidebar-bottom"><a href="/" target="_blank" rel="noopener" class="nav-link public-link" id="publicLink">View public website <span aria-hidden="true">↗</span></a><p>Jeevni Parivar Foundation</p></div></aside>

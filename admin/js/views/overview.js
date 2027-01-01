@@ -173,6 +173,36 @@ function renderNeedsReviewQueue(overviewData, analyticsData) {
     .join('');
 }
 
+function renderFollowUps(operations) {
+  if (!operations) return '';
+  return `<section class="panel section-gap-bottom"><div class="panel-header"><div><h2>Follow-up workload</h2><p>Overdue means before today in India time.</p></div><button type="button" id="operationsReport" class="button subtle">Download summary</button></div>
+    ${['applications', 'enquiries'].map(entity => {
+      const data = operations[entity];
+      return `<a class="recent-row review-queue-row" href="#${entity}"><div><strong>${entity === 'applications' ? 'Applications' : 'Enquiries'}</strong><p>${h(data.open)} open · ${h(data.mine)} mine · ${h(data.unassigned)} unassigned</p></div><span class="status ${data.overdue ? 'red' : 'green'}">${h(data.overdue)} overdue</span></a>`;
+    }).join('')}
+    <a class="recent-row review-queue-row" href="#rescue_cases"><div><strong>Rescue cases</strong><p>${h(operations.rescue.unassigned)} open, unassigned · ${h(operations.rescue.acknowledgedCount)} measured acknowledgements</p></div><strong>${operations.rescue.meanAcknowledgementHours == null ? 'No timing data' : h(operations.rescue.meanAcknowledgementHours) + ' h average'}</strong></a></section>`;
+}
+
+function renderNotificationSummary(counts) {
+  if (!counts) return '';
+  const states = [['pending_configuration','Awaiting configuration'], ['queued','Queued / retrying'], ['processing','Processing / review if stalled'], ['sent','Sent'], ['failed','Failed']];
+  return `<section class="panel section-gap-bottom"><div class="panel-header"><div><h2>Notification delivery</h2><p>Email delivery is not configured. No messages are sent automatically.</p></div></div>${states.map(([key, label]) => `<div class="recent-row"><span>${h(label)}</span><strong>${h(counts[key] || 0)}</strong></div>`).join('')}</section>`;
+}
+
+function downloadOperationsReport(operations) {
+  const rows = [['Area','Metric','Value']];
+  for (const [area, metrics] of Object.entries(operations)) {
+    for (const [metric, value] of Object.entries(metrics)) rows.push([area, metric, value ?? 'Not measured']);
+  }
+  const csv = rows.map(row => row.map(value => '"' + String(value).replaceAll('"', '""') + '"').join(',')).join('\r\n');
+  const url = URL.createObjectURL(new Blob([csv], {type: 'text/csv;charset=utf-8'}));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'jpf-operations-summary.csv';
+  document.body.append(link); link.click(); link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 3000);
+}
+
 /**
  * Render the workspace overview dashboard with stats, SVG analytics charts, and action queue.
  */
@@ -210,8 +240,9 @@ export async function overview() {
     const quick = [
       ['rescue_cases', 'Rescue cases', 'Log and triage reported animal rescues.'],
       ['campaigns', 'Campaigns', 'Manage fundraising goals and timelines.'],
-      ['projects', 'New project', 'Create an approved campaign record.'],
-      ['events', 'New event', 'Plan community activities.'],
+      ['projects', 'Manage projects', 'Create an approved campaign record.'],
+      ['featured-event', 'Homepage event', 'Choose the public event spotlight and button.'],
+      ['events', 'Manage events', 'Plan community activities.'],
       ['media', 'Add media', 'Upload consented activity photos.'],
       ['applications', 'Review applications', 'Respond to interested volunteers.'],
       ['enquiries', 'Review enquiries', 'Manage contact and CSR requests.'],
@@ -287,7 +318,10 @@ export async function overview() {
         '<button class="button subtle" data-action="refresh">Refresh</button>'
       ) +
       `<section aria-label="Workspace overview" class="stat-grid">${stat}</section>` +
+      (canRead('featured-event') ? '<section class="panel spotlight-dashboard section-gap-bottom"><div><h2>Homepage event</h2><p>Select a scheduled event and decide whether its registration or details button appears on the public site.</p></div><a class="button primary" href="#featured-event">Manage homepage event</a></section>' : '') +
       chartsHtml +
+      renderFollowUps(analytics?.operations) +
+      renderNotificationSummary(data.notificationsByStatus) +
       needsReviewHtml +
       (recentPanels ? `<div class="overview-columns">${recentPanels}</div>` : '') +
       (quick.length
@@ -296,6 +330,7 @@ export async function overview() {
             .join('')}</div></section>`
         : '') +
       `<div class="notice section-gap"><strong>Publish only approved content.</strong> Impact figures, official contact details and photographs should be verified and reviewed before publication.</div>`;
+    $('operationsReport')?.addEventListener('click', () => downloadOperationsReport(analytics.operations));
   } catch (error) {
     if (request === state.request && state.user) errorView(error.message);
   }

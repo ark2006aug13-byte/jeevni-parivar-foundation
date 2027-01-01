@@ -1,5 +1,5 @@
 import { state } from './state.js';
-import { CONFIG, groupNav } from './config/collections.js';
+import { CONFIG, groupNav, nestedNav } from './config/collections.js';
 import { canRead, roleNames } from './rbac.js';
 import { api, refreshBadges, setSessionExpiredHandler } from './api.js';
 import { $, h, icon, titleOf } from './utils.js';
@@ -7,7 +7,17 @@ import { notice } from './components/toast.js';
 import { initConfirmDialog } from './components/dialog.js';
 import { initEditor, openEditor, setEditorCallbacks } from './components/editor.js';
 import { drawTable } from './components/table.js';
+import { featuredEvent } from './views/featured-event.js';
+import { cms, leaveCms } from './views/cms.js';
+import { mediaLibrary, leaveMediaLibrary } from './views/media-library.js';
+import { projectWorkspace } from './views/project-workspace.js';
+import { volunteerWorkspace } from './views/volunteer-workspace.js';
+import { eventWorkspace } from './views/event-workspace.js';
+import { operationsReport, leaveOperationsReport } from './views/operations-report.js';
+import { operationsAnalytics, leaveOperationsAnalytics } from './views/operations-analytics.js';
+import { setupInvitationForm, staffAccess } from './views/staff-access.js';
 import { overview } from './views/overview.js';
+import { assistants, leaveAssistants } from './views/assistants.js';
 import {
   collection,
   deleteRecord,
@@ -19,6 +29,8 @@ import {
 import { downloadBackup, settings } from './views/settings.js';
 import { initShortcuts } from './shortcuts.js';
 
+let mediaTableView = false;
+
 function setNavOpen(open) {
   $('sidebar').classList.toggle('open', open);
   $('mobileBackdrop').hidden = !open;
@@ -26,25 +38,32 @@ function setNavOpen(open) {
   $('menuToggle').setAttribute('aria-label', open ? 'Close navigation' : 'Open navigation');
 }
 
+function closeNavWithFocus() {
+  setNavOpen(false);
+  $('menuToggle').focus();
+}
+
 function renderNav() {
-  $('navigation').innerHTML = groupNav
-    .map(([label, entries]) => {
-      const visible = entries.filter(canRead);
-      if (!visible.length) return '';
-      return `<div class="nav-group">${label === 'Workspace' ? '' : `<div class="nav-group-label">${h(label)}</div>`}${visible
-        .map((key) => {
-          const badge = state.badges[key];
-          const badgeHtml = badge > 0 ? `<span class="nav-badge" aria-label="${h(badge)} pending">${h(badge)}</span>` : '';
-          return `<a class="nav-link${key === state.route ? ' active' : ''}" href="#${key}" data-nav="${key}" ${
-            key === state.route ? 'aria-current="page"' : ''
-          }>${icon(key)}<span class="nav-label">${h(titleOf(key))}</span>${badgeHtml}</a>`;
-        })
-        .join('')}</div>`;
-    })
-    .join('');
+  const focusedLink = $('navigation').contains(document.activeElement) ? document.activeElement.dataset.nav : null;
+  const link = (key, child = false) => {
+    const badge = state.badges[key];
+    return `<a class="nav-link${child ? ' nav-child' : ''}${key === state.route ? ' active' : ''}" href="#${key}" data-nav="${key}" ${key === state.route ? 'aria-current="page"' : ''}>${child ? '' : icon(key)}<span class="nav-label">${h(titleOf(key))}</span>${badge > 0 ? `<span class="nav-badge" aria-label="${h(badge)} pending">${h(badge)}</span>` : ''}</a>`;
+  };
+  $('navigation').innerHTML = groupNav.map(([label, entries]) => {
+    const links = entries.map(key => (canRead(key) ? link(key) : '') + (nestedNav[key] || []).filter(canRead).map(child => link(child, true)).join('')).join('');
+    return links ? `<div class="nav-group"><div class="nav-group-label">${h(label)}</div>${links}</div>` : '';
+  }).join('');
+  if (focusedLink) $('navigation').querySelector(`[data-nav="${CSS.escape(focusedLink)}"]`)?.focus({ preventScroll: true });
 }
 
 function signInView(message = '') {
+  leaveAssistants();
+  leaveCms(true);
+  leaveMediaLibrary();
+  leaveOperationsReport();
+  leaveOperationsAnalytics();
+  $('content').replaceChildren();
+  $('editorBody')?.replaceChildren();
   state.user = null;
   state.csrf = null;
   state.items = [];
@@ -76,7 +95,7 @@ function showApp(user) {
   $('app').hidden = false;
   const name = user.name || user.email || 'Staff member';
   $('userName').textContent = name;
-  $('userRole').textContent = roleNames[user.role] || user.role;
+  $('userRole').textContent = user.isOwner === true ? 'Foundation owner' : roleNames[user.role] || user.role;
   $('avatar').textContent = (name.match(/\b[a-z0-9]/gi) || ['J']).slice(0, 2).join('').toUpperCase();
   renderNav();
   refreshBadges().then(renderNav).catch(() => {});
@@ -85,26 +104,47 @@ function showApp(user) {
 
 async function route() {
   if (!state.user) return;
+  leaveAssistants();
+  leaveMediaLibrary();
+  leaveOperationsReport();
+  leaveOperationsAnalytics();
+  if (['operations-report','operations-analytics','users'].includes(state.route)) $('content').replaceChildren();
   let key;
   try {
     key = decodeURIComponent(location.hash.slice(1) || 'overview');
   } catch {
     key = 'overview';
   }
-  if (!canRead(key) || (!['overview', 'settings'].includes(key) && !CONFIG[key])) {
+  mediaTableView = key === 'media?view=table';
+  if (mediaTableView) key = 'media';
+  const reportId = /^operations-report\/([a-f0-9-]{36})$/.exec(key)?.[1];
+  if (reportId) key = 'operations-report';
+  if (!canRead(key) || (!['overview', 'settings', 'assistants', 'featured-event', 'cms','projects-workspace','volunteer-workspace','event-workspace','operations-report','operations-analytics'].includes(key) && !CONFIG[key])) {
     key = 'overview';
   }
   state.route = key;
   state.items = [];
   state.total = 0;
   state.selected.clear();
+  const focusContent = $('sidebar').contains(document.activeElement);
   setNavOpen(false);
+  if (focusContent) $('main').focus({ preventScroll: true });
   $('crumb').textContent = titleOf(key);
   document.title = `${titleOf(key)} · Staff Workspace | JPF`;
   renderNav();
 
   if (key === 'overview') await overview();
+  else if (key === 'assistants') await assistants();
   else if (key === 'settings') await settings();
+  else if (key === 'featured-event') await featuredEvent();
+  else if (key === 'cms') cms();
+  else if (key === 'media' && !mediaTableView) await mediaLibrary();
+  else if (key === 'projects-workspace') await projectWorkspace();
+  else if (key === 'volunteer-workspace') await volunteerWorkspace();
+  else if (key === 'event-workspace') await eventWorkspace();
+  else if (key === 'operations-report') await operationsReport(reportId);
+  else if (key === 'operations-analytics') await operationsAnalytics();
+  else if (key === 'users' && state.user.isOwner) await staffAccess();
   else await collection(key);
 }
 
@@ -116,7 +156,15 @@ async function handleClick(event) {
 
   if (action === 'refresh') {
     if (state.route === 'overview') await overview();
+    else if (state.route === 'assistants') await assistants();
     else if (state.route === 'settings') await settings();
+    else if (state.route === 'featured-event') await featuredEvent();
+    else if (state.route === 'cms') cms();
+    else if (state.route === 'media' && !mediaTableView) await mediaLibrary();
+    else if (state.route === 'projects-workspace') await projectWorkspace();
+    else if (state.route === 'volunteer-workspace') await volunteerWorkspace();
+    else if (state.route === 'event-workspace') await eventWorkspace();
+    else if (['operations-report', 'operations-analytics'].includes(state.route) || (state.route === 'users' && state.user.isOwner)) await route();
     else await collection(state.route, false);
   } else if (action === 'create') {
     await openEditor();
@@ -158,7 +206,7 @@ setEditorCallbacks({
 });
 setCollectionCallbacks({ refreshNav: renderNav });
 initShortcuts({
-  onNewRecord: () => openEditor(),
+  onNewRecord: () => state.route === 'media' && !mediaTableView ? $('mlFiles')?.click() : openEditor(),
   onPrevPage: () => {
     if (state.page > 1) {
       state.page--;
@@ -174,6 +222,8 @@ initShortcuts({
   }
 });
 
+setupInvitationForm();
+
 $('loginForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   const form = e.currentTarget;
@@ -186,6 +236,9 @@ $('loginForm').addEventListener('submit', async (e) => {
       body: { email: $('loginEmail').value.trim(), password: $('loginPassword').value }
     });
     $('loginPassword').value = '';
+    $('acceptInvitation').reset();
+    $('acceptInvitation').parentElement.open = false;
+    $('invitationAccepted').textContent = '';
     showApp(data.user || (await api('/api/admin/session')).user);
   } catch (error) {
     $('loginError').textContent = error.message;
@@ -213,10 +266,27 @@ $('showPassword').addEventListener('click', () => {
   $('showPassword').setAttribute('aria-label', show ? 'Hide password' : 'Show password');
 });
 
-$('menuToggle').addEventListener('click', () => setNavOpen(!$('sidebar').classList.contains('open')));
-$('mobileBackdrop').addEventListener('click', () => setNavOpen(false));
+document.querySelector('.skip').addEventListener('click', (event) => {
+  event.preventDefault();
+  if (!state.user) {
+    $('loginEmail').focus();
+    return;
+  }
+  setNavOpen(false);
+  $('main').focus();
+  $('main').scrollIntoView({ block: 'start' });
+});
+$('menuToggle').addEventListener('click', () => {
+  if ($('sidebar').classList.contains('open')) {
+    closeNavWithFocus();
+    return;
+  }
+  setNavOpen(true);
+  ($('navigation').querySelector('[aria-current="page"]') || $('sidebar').querySelector('a'))?.focus();
+});
+$('mobileBackdrop').addEventListener('click', closeNavWithFocus);
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && $('sidebar').classList.contains('open')) setNavOpen(false);
+  if (e.key === 'Escape' && $('sidebar').classList.contains('open')) closeNavWithFocus();
 });
 $('content').addEventListener('click', handleClick);
 window.addEventListener('hashchange', route);

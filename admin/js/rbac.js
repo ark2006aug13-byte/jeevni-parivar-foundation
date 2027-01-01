@@ -32,6 +32,11 @@ export function canRead(entity) {
   if (entity === 'overview') return true;
   const r = state.user?.role;
   if (!r) return false;
+  if (entity === 'projects-workspace') return r === 'admin';
+  if (['volunteer-workspace','event-workspace','operations-report','operations-analytics'].includes(entity)) return ['admin','coordinator'].includes(r);
+  if (entity === 'featured-event') return r === 'admin';
+  if (entity === 'cms') return ['admin', 'editor', 'reviewer', 'analyst'].includes(r);
+  if (entity === 'assistants') return ['admin', 'coordinator', 'editor', 'reviewer'].includes(r);
   if (r === 'admin') return true;
   if (['settings', 'users', 'audit'].includes(entity)) return false;
 
@@ -45,7 +50,7 @@ export function canRead(entity) {
   }
 
   if (entity === 'rescue_cases') {
-    return ['coordinator', 'editor', 'reviewer'].includes(r);
+    return r === 'coordinator';
   }
 
   if (operations.includes(entity)) {
@@ -64,10 +69,10 @@ export function canRead(entity) {
  */
 export function canWrite(entity) {
   const r = state.user?.role;
-  if (!r || CONFIG[entity]?.readOnly) return false;
+  if (!r || entity === 'assistants' || CONFIG[entity]?.readOnly) return false;
   if (r === 'admin') return true;
   if (['editor', 'reviewer'].includes(r)) {
-    return contentEntities.includes(entity) || entity === 'campaigns' || entity === 'rescue_cases';
+    return contentEntities.includes(entity) || entity === 'campaigns';
   }
   if (r === 'coordinator') {
     return operations.includes(entity) || entity === 'rescue_cases';
@@ -88,7 +93,7 @@ export function canWriteRecord(entity, row) {
 }
 
 export function canDelete(entity) {
-  return state.user?.role === 'admin' && !CONFIG[entity]?.readOnly;
+  return entity !== 'assistants' && state.user?.role === 'admin' && !CONFIG[entity]?.readOnly;
 }
 
 export function canPublish() {
@@ -96,5 +101,5 @@ export function canPublish() {
 }
 
 export function canExport(entity) {
-  return canRead(entity) && !CONFIG[entity]?.noExport && state.user?.role !== 'analyst';
+  return entity !== 'assistants' && canRead(entity) && !CONFIG[entity]?.noExport && state.user?.role !== 'analyst';
 }

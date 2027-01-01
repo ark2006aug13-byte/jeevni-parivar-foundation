@@ -1,5 +1,5 @@
 import { state } from './state.js';
-import { CONFIG, labels } from './config/collections.js';
+import { CONFIG, labels, navTitles } from './config/collections.js';
 import { roleNames } from './rbac.js';
 
 export const $ = (id) => document.getElementById(id);
@@ -12,6 +12,9 @@ export const h = escapeHTML;
 export const iconPaths = {
   overview:
     '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
+  cms: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M9 9v11"/>',
+  'featured-event': '<path d="m12 3 2.8 5.8 6.4.9-4.6 4.5 1.1 6.3-5.7-3-5.7 3 1.1-6.3L2.8 9.7l6.4-.9z"/>',
+  assistants: '<rect x="8" y="3" width="8" height="6" rx="2"/><path d="M12 9v4M5 17v-4h14v4"/><rect x="2" y="17" width="6" height="4" rx="1"/><rect x="16" y="17" width="6" height="4" rx="1"/>',
   programs:
     '<path d="M12 22c0-6 1-10 6-13"/><path d="M12 13C5 14 2 9 3 3c6-1 12 2 9 10zM15 16c0-8 5-13 8-12 0 7-2 12-8 12z"/>',
   projects: '<path d="M3 7h7l2 2h9v11H3zM3 7V4h7l2 2h9v3"/>',
@@ -40,7 +43,7 @@ export function icon(name, cls = 'nav-icon') {
 }
 
 export function titleOf(route) {
-  return route === 'overview' ? 'Overview' : route === 'settings' ? 'Website settings' : CONFIG[route]?.label || 'Workspace';
+  return navTitles[route] || CONFIG[route]?.label || 'Workspace';
 }
 
 export function heading(title, desc, actions = '') {
@@ -101,18 +104,19 @@ export function statusBadge(value) {
     'resolved'
   ];
   const amber = ['pending', 'new', 'shortlisted', 'waitlisted', 'planned', 'in progress', 'draft', 'reported', 'triaged', 'paused', 'medium', 'high'];
-  const red = ['declined', 'cancelled', 'failed', 'inactive', 'refunded', 'rejected', 'critical', 'archived'];
+  const red = ['declined', 'cancelled', 'failed', 'inactive', 'refunded', 'rejected', 'critical', 'urgent', 'archived'];
   const blue = ['ongoing', 'in care', 'reviewing', 'open', 'low'];
   const color = green.includes(key) ? 'green' : amber.includes(key) ? 'amber' : red.includes(key) ? 'red' : blue.includes(key) ? 'blue' : '';
   return `<span class="status ${color}">${h(key || 'Unknown')}</span>`;
 }
 
 export function relationName(key, value) {
-  const map = { program_id: 'programs', event_id: 'events', campaign_id: 'campaigns', assigned_to: 'users' };
+  const map = { program_id: 'programs', event_id: 'events', campaign_id: 'campaigns', assigned_to: 'rescueAssignees' };
+  if (key === 'assigned_to' && !value) return 'Unassigned';
   const type = map[key];
   if (!type || !value) return value;
   const match = state.relations[type]?.find((x) => String(x.id) === String(value));
-  return match?.title || match?.name || value;
+  return match?.title || match?.name || (key === 'assigned_to' ? 'Assigned (name unavailable)' : value);
 }
 
 export function columnLabel(key) {
@@ -149,6 +153,14 @@ export function slugify(text) {
 export function dateInput(value, type) {
   const s = safeText(value);
   if (type === 'date') return s.slice(0, 10);
+  if (type === 'datetime-ist') {
+    if (!s) return '';
+    if (/Z$|[+-]\d{2}:\d{2}$/.test(s)) {
+      const d = new Date(s);
+      if (!Number.isNaN(d.valueOf())) return new Date(d.valueOf() + 19800000).toISOString().slice(0, 16);
+    }
+    return s.replace(' ', 'T').slice(0, 16);
+  }
   if (type === 'datetime-local') {
     if (!s) return '';
     if (s.endsWith('Z') || /[+-]\d{2}:\d{2}$/.test(s)) {
@@ -170,3 +182,7 @@ export function isImagePreviewable(url) {
 }
 
 export { roleNames };
+
+export const indiaToday = () => new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit'
+}).format(new Date());

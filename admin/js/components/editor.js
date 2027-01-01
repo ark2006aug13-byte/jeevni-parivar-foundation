@@ -2,7 +2,7 @@ import { state } from '../state.js';
 import { CONFIG } from '../config/collections.js';
 import { canPublish, canWriteRecord, roleNames } from '../rbac.js';
 import { api, refreshBadges, uploadMultipart } from '../api.js';
-import { $, columnLabel, dateInput, h, isImagePreviewable, slugify } from '../utils.js';
+import { $, columnLabel, dateInput, formatDate, h, isImagePreviewable, slugify } from '../utils.js';
 import { notice } from './toast.js';
 
 let dialogState = null;
@@ -58,11 +58,11 @@ export function renderField(f, value, readonly = false) {
             value: item.id,
             label: item.title || item.name || item.email || item.id
           }))
-        : f.values.map((v) => ({ value: v, label: roleNames[v] || v.replace(/_/g, ' ') }));
+        : f.values.map((v) => ({ value: v, label: f.optionLabels?.[v] || roleNames[v] || v.replace(/_/g, ' ') }));
     if (value && !options.some((v) => String(v.value) === String(value))) {
-      options.unshift({ value, label: value });
+      options.unshift({ value, label: f.key === 'assigned_to' ? 'Current assignment (name unavailable)' : value });
     }
-    control = `<select id="${id}" name="${name}"${required}${disabled}${hintAttr}><option value="">Choose ${h(
+    control = `<select id="${id}" name="${name}"${required}${disabled}${hintAttr}><option value="">${f.key === 'assigned_to' ? 'Unassigned' : 'Choose ' + h(
       f.label.toLowerCase()
     )}</option>${options
       .map(
@@ -91,8 +91,8 @@ export function renderField(f, value, readonly = false) {
       </div>
       <span class="file-status" id="upload-status-${name}"></span>`;
   } else {
-    const type = f.type === 'password' ? 'password' : f.type;
-    const inputValue = type === 'password' ? '' : dateInput(value, type);
+    const type = f.type === 'datetime-ist' ? 'datetime-local' : f.type;
+    const inputValue = type === 'password' ? '' : dateInput(value, f.type);
     control = `<input id="${id}" name="${name}" type="${type}" value="${h(inputValue)}"${required}${disabled}${hintAttr}${
       f.min !== undefined ? ` min="${f.min}"` : ''
     }${f.max !== undefined ? ` max="${f.max}"` : ''}${f.step ? ` step="${f.step}"` : ''}${
@@ -119,6 +119,8 @@ export function collectForm(form, fields) {
       if (el.value !== '' || f.required) result[f.key] = el.value === '' ? 0 : Number(el.value);
     } else if (f.type === 'relation') {
       result[f.key] = el.value || null;
+    } else if (f.type === 'datetime-ist') {
+      result[f.key] = el.value ? new Date(el.value + '+05:30').toISOString() : (f.key === 'date' ? '' : null);
     } else if (f.type === 'datetime-local') {
       result[f.key] = el.value ? new Date(el.value).toISOString() : '';
     } else if (f.type === 'password') {
@@ -201,7 +203,7 @@ export async function openEditor(row = null) {
   $('editorSubtitle').textContent = readOnly
     ? 'Read-only access.'
     : config.operations
-      ? 'Only change the review status.'
+      ? 'Update review status, notes and follow-up where available.'
       : 'Use verified, approved information.';
   $('editorError').hidden = true;
   $('saveRecord').hidden = readOnly;
@@ -212,7 +214,28 @@ export async function openEditor(row = null) {
   const nextBtn = $('saveAndNext');
   if (nextBtn) nextBtn.hidden = !canSaveNext;
 
-  if (!config.fields.length) {
+  if (route === 'rescue_cases') {
+    const admin = state.user?.role === 'admin';
+    const publicFields = ['public_area', 'public_summary', 'consent_confirmed', 'published'];
+    const privateFields = config.fields.filter(f => !publicFields.includes(f.key));
+    const renderCaseField = f => {
+      const locked = (f.key === 'case_code' && (row || !admin)) || f.key === 'resolved_at'
+        || (f.key === 'species' && row?.published && !admin)
+        || (f.key === 'assigned_to' && !state.relations.rescueAssignees);
+      return renderField(f, row?.[f.key] ?? f.default, readOnly || locked);
+    };
+    $('editorBody').innerHTML = `<h3>Case management</h3>
+      <p class="notice">Reporter details, location, title, notes and case summary stay private. Species and status appear on published cases.</p>
+      ${!state.relations.rescueAssignees ? '<p role="alert" class="notice warning">Staff list unavailable. Saving will preserve the current assignment. Refresh the queue to retry.</p>' : ''}
+      <div class="field-grid">${privateFields.map(renderCaseField).join('')}</div>
+      ${admin ? `<h3>Public update</h3>
+        <p class="notice">Review species, area and public summary for identifying details before confirming permission. No case photographs will be published.</p>
+        <div class="field-grid">${config.fields.filter(f => publicFields.includes(f.key)).map(renderCaseField).join('')}</div>` : ''}`;
+    if (admin) {
+      $('field-public_area').maxLength = 100;
+      $('field-public_summary').maxLength = 500;
+    }
+  } else if (!config.fields.length) {
     $('editorBody').innerHTML = `<div class="field-grid">${Object.entries(row || {})
       .filter(([key]) => !['password', 'password_hash', 'token', 'secret'].includes(key))
       .map(([key, val]) => {
@@ -225,17 +248,37 @@ export async function openEditor(row = null) {
       })
       .join('')}</div>`;
   } else {
-    $('editorBody').innerHTML = `<div class="field-grid">${config.fields
-      .map((f) => renderField(f, row?.[f.key] ?? f.default, readOnly))
+    $('editorBody').innerHTML = `${['applications', 'enquiries'].includes(route) && !state.relations.rescueAssignees ? '<p class="notice warning" role="alert">Staff list unavailable. Current assignment will be preserved.</p>' : ''}<div class="field-grid">${config.fields
+      .map((f) => renderField(f, row?.[f.key] ?? f.default, readOnly || (f.key === 'assigned_to' && !state.relations.rescueAssignees)))
       .join('')}</div>`;
   }
 
+  if (route === 'users' && state.user?.isOwner === true && row && String(row.id) === String(state.user.id)) {
+    for (const name of ['email', 'role', 'active']) $('editorForm').elements[name].disabled = true;
+    $('editorForm').elements.password.minLength = 15;
+  }
   if (!row && route === 'users') {
     $('editorForm').elements.password.required = true;
   }
 
   $('editor').showModal();
   $('editorClose').focus();
+  if (route === 'enquiries' && row) {
+    const session = state.user;
+    const context = dialogState;
+    const section = document.createElement('section');
+    section.className = 'enquiry-history panel';
+    section.innerHTML = '<h3>Activity history</h3><p role="status">Loading recent updates...</p>';
+    $('editorBody').append(section);
+    try {
+      const result = await api('/api/admin/enquiries/'+encodeURIComponent(row.id)+'/history');
+      if (state.user !== session || dialogState !== context || !$('editor').open || !section.isConnected) return;
+      const display = (key,value) => key === 'assigned_to' ? value ? (state.relations.rescueAssignees || []).find(u=>u.id===value)?.name || 'Assigned staff' : 'Unassigned' : value || 'Not set';
+      section.innerHTML = '<h3>Activity history</h3><p class="muted">Last 100 recorded changes; earlier legacy history may not be available.</p>' + (result.items?.length ? `<ol>${result.items.map(item=>`<li><strong>${h(item.actor_name || 'Staff member')}</strong> <small>${h(formatDate(item.created_at,true))}</small><ul>${Object.entries(item.changes || {}).map(([key,value])=>`<li>${h(columnLabel(key))}: ${value.changed?'updated':`${h(display(key,value.from))} → ${h(display(key,value.to))}`}</li>`).join('')}</ul></li>`).join('')}</ol>` : '<p>No changes recorded yet.</p>');
+    } catch (error) {
+      if (state.user===session && dialogState===context && section.isConnected) section.querySelector('[role="status"]').textContent='History unavailable: '+error.message;
+    }
+  }
 }
 
 export function closeEditor() {
@@ -246,6 +289,13 @@ export function closeEditor() {
 async function persistEditorForm(form) {
   const { route, row } = dialogState;
   let payload = collectForm(form, CONFIG[route].fields);
+  if (['applications', 'enquiries'].includes(route) && row && (payload.assigned_to || null) === (row.assigned_to || null)) delete payload.assigned_to;
+  if (route === 'rescue_cases') {
+    if (row && (payload.assigned_to || null) === (row.assigned_to || null)) delete payload.assigned_to;
+    if (payload.published && (!payload.species || !payload.public_area || !payload.public_summary)) {
+      throw new Error('Enter the species, a broad public area and a public summary before publishing.');
+    }
+  }
   if ('slug' in payload && !payload.slug && payload.title) {
     payload.slug = slugify(payload.title);
   }
@@ -256,6 +306,13 @@ async function persistEditorForm(form) {
   }
   if (payload.published && ['media', 'stories', 'team', 'rescue_cases'].includes(route) && !payload.consent_confirmed) {
     throw new Error('Confirm permission to publish before making this record public.');
+  }
+  if (route === 'events' && row && payload.date === dateInput(row.date, 'date')) delete payload.date;
+  if (route === 'events' && Boolean(payload.start_at) !== Boolean(payload.end_at)) {
+    throw new Error('Enter both start and end dates, or leave both blank.');
+  }
+  if (route === 'events' && payload.start_at && payload.end_at && payload.end_at <= payload.start_at) {
+    throw new Error('End time must be after start time.');
   }
   if (route === 'donations' && ['verified', 'completed', 'refunded'].includes(payload.status) && !payload.notes) {
     throw new Error('Enter verification or reconciliation notes for this status.');
@@ -315,7 +372,9 @@ async function saveAndNextUnread() {
     await refreshBadges();
     refreshNavCallback();
 
-    const res = await api(`/api/admin/${route}?status=${encodeURIComponent(unreadStatus)}&limit=5`);
+    const activeQueue = route === 'rescue_cases' ? state.rescueQueue : state.followUpQueue;
+    const queue = activeQueue && activeQueue !== 'all' ? '&queue=' + encodeURIComponent(activeQueue) : '';
+    const res = await api(`/api/admin/${route}?status=${encodeURIComponent(unreadStatus)}&limit=5${queue}`);
     const nextRow = (res.items || []).find((item) => String(item.id) !== String(row?.id));
 
     await afterSaveCallback(route, false);

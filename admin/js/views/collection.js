@@ -1,6 +1,6 @@
 import { state } from '../state.js';
-import { CONFIG, statusLists } from '../config/collections.js';
-import { canDelete, canExport, canWrite } from '../rbac.js';
+import { CONFIG, statusLists, followUpEntities, donationStatusLabels } from '../config/collections.js';
+import { canDelete, canExport, canRead, canWrite } from '../rbac.js';
 import { api, apiBlob, getRelation, refreshBadges } from '../api.js';
 import { $, errorView, h, heading, loading } from '../utils.js';
 import { askConfirm } from '../components/dialog.js';
@@ -36,10 +36,15 @@ function buildQueryParams(route) {
 
   const q = state.search.trim();
   if (q) params.set('q', q);
+  if (route === 'rescue_cases' && state.rescueQueue !== 'all') params.set('queue', state.rescueQueue);
+  if (followUpEntities.includes(route) && state.followUpQueue !== 'all') params.set('queue', state.followUpQueue);
 
   if (state.filterStatus !== 'all' && statusLists[route]) {
     params.set('status', state.filterStatus);
   }
+  if (route === 'enquiries' && state.filterPriority !== 'all') params.set('priority', state.filterPriority);
+  if (route === 'rescue_cases' && state.filterUrgency !== 'all') params.set('urgency', state.filterUrgency);
+  if (route === 'registrations' && state.filterEvent !== 'all') params.set('event_id', state.filterEvent);
   if (state.filterPublished !== 'all' && entityHasField(route, 'published')) {
     params.set('published', state.filterPublished);
   }
@@ -55,13 +60,18 @@ function buildQueryParams(route) {
 function drawCollectionShell() {
   const route = state.route;
   const config = CONFIG[route];
-  const actions = `${canExport(route) ? '<button class="button subtle" data-action="export">Export redacted CSV</button>' : ''}<button class="button subtle" data-action="refresh">Refresh</button>${
+  const reportLink = route === 'documents' && canRead('operations-report')
+    ? '<a class="button secondary" href="#operations-report">Operations summary</a>'
+    : '';
+  const actions = `${reportLink}${canExport(route) ? '<button class="button subtle" data-action="export">Export redacted CSV</button>' : ''}<button class="button subtle" data-action="refresh">Refresh</button>${
     canWrite(route) && !config.noCreate ? `<button class="button primary" data-action="create">+ Add ${h(config.singular)}</button>` : ''
   }`;
 
   const warning =
-    route === 'donations'
-      ? '<div class="notice warning"><strong>Manual records only.</strong> Online donations are disabled; recording an offline transaction here does not process a payment. Reconcile approved evidence before marking a record verified to issue an 80G receipt.</div>'
+    route === 'users' && state.user.isOwner === true
+      ? '<div class="notice"><strong>Owner-only access active.</strong> Other staff accounts are retained for history and assignments but cannot sign in.</div>'
+      : route === 'donations'
+      ? '<div class="notice"><strong>Offline reconciliation.</strong> Match the amount and reference to approved evidence, then add notes and mark the record Verified. Verified and completed records can generate a non-tax acknowledgment.</div>'
       : !canWrite(route)
         ? '<div class="notice">Your current staff role has read-only access to this module.</div>'
         : state.user.role === 'editor'
@@ -74,13 +84,28 @@ function drawCollectionShell() {
   const programs = state.relations.programs || [];
 
   $('content').innerHTML =
-    heading(config.label, config.desc, actions) +
+    heading(config.label, config.desc, (route === 'events' && state.user.role === 'admin' ? '<a class="button secondary" href="#featured-event">Homepage event</a>' : route === 'media' ? '<a class="button secondary" href="#media">Gallery view</a>' : '') + (route === 'events' && ['admin','coordinator'].includes(state.user.role) ? '<a class="button secondary" href="#event-workspace">Calendar & check-in</a>' : route === 'projects' && state.user.role === 'admin' ? '<a class="button secondary" href="#projects-workspace">Progress & milestones</a>' : route === 'applications' ? '<a class="button secondary" href="#volunteer-workspace">Profiles & attendance</a>' : '') + actions) +
     warning +
+    ((route === 'rescue_cases' || followUpEntities.includes(route)) && !state.relations.rescueAssignees
+      ? '<div class="notice warning" role="alert">Staff list unavailable. Existing assignments will be kept. Select Refresh to retry.</div>'
+      : '') +
     `<section class="table-shell">
       <div class="table-tools">
         <div class="table-tools-left">
           <label for="search" class="visually-hidden">Search records</label>
           <input id="search" value="${h(state.search)}" placeholder="Search records… ( / )" type="search" aria-label="Search records">
+          ${route === 'rescue_cases' ? `<select id="rescueQueue" aria-label="Rescue queue">
+            <option value="all">All rescue cases</option>
+            <option value="urgent">Urgent · high or critical, open</option>
+            <option value="unassigned">Unassigned · open</option>
+          </select>` : ''}
+          ${followUpEntities.includes(route) ? `<select id="followUpQueue" aria-label="Follow-up queue">
+            <option value="all">All records</option><option value="mine">My open records</option>
+            <option value="unassigned">Unassigned</option><option value="overdue">Overdue</option>
+          </select>` : ''}
+          ${route === 'enquiries' ? `<select id="filterPriority" aria-label="Filter by priority"><option value="all">All priorities</option>${['low','normal','high','urgent'].map(value=>`<option value="${value}" ${state.filterPriority===value?'selected':''}>${h(value)}</option>`).join('')}</select>` : ''}
+          ${route === 'rescue_cases' ? `<select id="filterUrgency" aria-label="Filter by urgency"><option value="all">All urgencies</option>${['low','medium','high','critical'].map(value=>`<option value="${value}" ${state.filterUrgency===value?'selected':''}>${h(value)}</option>`).join('')}</select>` : ''}
+          ${route === 'registrations' ? `<select id="filterEvent" aria-label="Filter by event"><option value="all">All events</option>${(state.relations.events || []).map(ev => `<option value="${h(ev.id)}" ${String(state.filterEvent)===String(ev.id)?'selected':''}>${h(ev.title || ev.id)}</option>`).join('')}</select>` : ''}
           ${
             hasStatus
               ? `<select id="filterStatus" aria-label="Filter by status">
@@ -89,7 +114,7 @@ function drawCollectionShell() {
                     .map(
                       (s) =>
                         `<option value="${h(s)}" ${state.filterStatus === s ? 'selected' : ''}>${h(
-                          s.replace(/_/g, ' ')
+                          route === 'donations' ? donationStatusLabels[s] : s.replace(/_/g, ' ')
                         )}</option>`
                     )
                     .join('')}
@@ -137,6 +162,26 @@ function drawCollectionShell() {
     </section>`;
 
   $('sort').value = state.sort;
+  if (followUpEntities.includes(route)) {
+    $('followUpQueue').value = state.followUpQueue;
+    $('followUpQueue').addEventListener('change', event => {
+      state.followUpQueue = event.target.value;
+      state.selected.clear();
+      state.page = 1;
+      renderBulkBar();
+      fetchCollectionPage(route);
+    });
+  }
+  if (route === 'rescue_cases') {
+    $('rescueQueue').value = state.rescueQueue;
+    $('rescueQueue').addEventListener('change', (event) => {
+      state.rescueQueue = event.target.value;
+      state.selected.clear();
+      renderBulkBar();
+      state.page = 1;
+      fetchCollectionPage(route);
+    });
+  }
 
   $('search')?.addEventListener('input', (e) => {
     state.search = e.target.value;
@@ -151,6 +196,15 @@ function drawCollectionShell() {
     state.filterStatus = e.target.value;
     state.page = 1;
     fetchCollectionPage(route);
+  });
+  $('filterPriority')?.addEventListener('change', e => {
+    state.filterPriority=e.target.value; state.page=1; state.selected.clear(); renderBulkBar(); fetchCollectionPage(route);
+  });
+  $('filterUrgency')?.addEventListener('change', e => {
+    state.filterUrgency = e.target.value; state.page = 1; state.selected.clear(); renderBulkBar(); fetchCollectionPage(route);
+  });
+  $('filterEvent')?.addEventListener('change', e => {
+    state.filterEvent = e.target.value; state.page = 1; state.selected.clear(); renderBulkBar(); fetchCollectionPage(route);
   });
 
   $('filterProgram')?.addEventListener('change', (e) => {
@@ -222,8 +276,13 @@ export async function fetchCollectionPage(routeName = state.route) {
 export async function collection(routeName, reset = true) {
   const request = ++state.request;
   if (reset) {
+    state.rescueQueue = 'all';
+    state.followUpQueue = 'all';
     state.search = '';
     state.filterStatus = 'all';
+    state.filterPriority = 'all';
+    state.filterUrgency = 'all';
+    state.filterEvent = 'all';
     state.filterPublished = 'all';
     state.filterProgram = 'all';
     state.sort = 'default';
@@ -240,8 +299,12 @@ export async function collection(routeName, reset = true) {
     if (cfg.fields.some((f) => f.collection === 'users')) relationLoads.push(getRelation('users'));
 
     const query = buildQueryParams(routeName);
-    const [response] = await Promise.all([api(`/api/admin/${routeName}?${query}`), ...relationLoads]);
+    const staff = routeName === 'rescue_cases' || followUpEntities.includes(routeName)
+      ? api('/api/admin/rescue-assignees').then((r) => Array.isArray(r.items) ? r.items : null).catch(() => null)
+      : null;
+    const [response, assignees] = await Promise.all([api(`/api/admin/${routeName}?${query}`), staff, ...relationLoads]);
     if (request !== state.request) return;
+    if (routeName === 'rescue_cases' || followUpEntities.includes(routeName)) state.relations.rescueAssignees = assignees;
 
     state.items = Array.isArray(response) ? response : response.items || [];
     state.total = Number(response.total ?? state.items.length);

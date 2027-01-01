@@ -38,6 +38,18 @@ const notes = () =>
     wide: true,
     hint: 'Keep notes relevant and avoid unnecessary sensitive information.'
   });
+const followUpFields = () => [
+  field('assigned_to', 'Assigned staff', 'relation', { collection: 'rescueAssignees' }),
+  field('follow_up_at', 'Next follow-up', 'date', {
+    hint: 'Optional. Dates are evaluated in India time. Closing the record clears its follow-up.'
+  })
+];
+
+export const followUpEntities = ['applications', 'enquiries'];
+export const terminalStatuses = {
+  applications: ['accepted', 'rejected', 'declined', 'completed', 'archived'],
+  enquiries: ['resolved', 'closed', 'archived']
+};
 
 export const statusLists = {
   applications: ['new', 'pending', 'reviewing', 'reviewed', 'shortlisted', 'accepted', 'rejected', 'declined', 'completed', 'archived'],
@@ -48,6 +60,15 @@ export const statusLists = {
   campaigns: ['draft', 'active', 'paused', 'completed', 'archived'],
   rescue_cases: ['reported', 'triaged', 'in_care', 'rescued', 'rehabilitated', 'released', 'closed', 'archived'],
   donations: ['pending', 'verified', 'completed', 'refunded', 'failed', 'cancelled']
+};
+
+export const donationStatusLabels = {
+  pending: 'Recorded · awaiting review',
+  verified: 'Verified',
+  completed: 'Completed',
+  refunded: 'Refunded',
+  failed: 'Failed',
+  cancelled: 'Cancelled'
 };
 
 export const labels = {
@@ -61,6 +82,7 @@ export const labels = {
   phone: 'Phone',
   location: 'Location',
   date: 'Date',
+  start_at: 'Starts (IST)',
   published: 'Publication',
   program_id: 'Program',
   event_id: 'Event',
@@ -89,6 +111,7 @@ export const labels = {
   reported_by: 'Reported by',
   reporter_phone: 'Reporter phone',
   assigned_to: 'Assigned to',
+  follow_up_at: 'Follow-up',
   resolved_at: 'Resolved at',
   goal_amount: 'Goal (INR)',
   raised_amount: 'Raised (INR)',
@@ -151,17 +174,22 @@ export const CONFIG = {
     label: 'Events',
     singular: 'event',
     desc: 'Create events, set the registration capacity and publish approved details.',
-    cols: ['title', 'program_id', 'date', 'location', 'capacity', 'status', 'published'],
+    cols: ['title', 'program_id', 'start_at', 'location', 'capacity', 'status', 'published'],
     fields: [
       title(),
       program(),
-      field('date', 'Event date & time', 'datetime-local'),
+      field('date', 'Legacy event date (India time)', 'date', { hint: 'For older event listings. When both start and end are set, this date is generated automatically.' }),
+      field('start_at', 'Starts (India time)', 'datetime-ist'),
+      field('end_at', 'Ends (India time)', 'datetime-ist'),
+      field('registration_until', 'Registration deadline (India time)', 'datetime-ist'),
       field('location', 'Venue or online location'),
       field('capacity', 'Maximum participants', 'number', { min: 0, max: 100000, default: 0 }),
       field('status', 'Registration status', 'select', { values: statusLists.events, default: 'open', required: true }),
       summary(),
       body(),
       image(),
+      field('image_alt', 'Event photo description', 'text', { wide: true, hint: 'Describe the photo for visitors using screen readers.' }),
+      field('image_consent_confirmed', 'Photo publication rights and consent confirmed', 'checkbox', { wide: true }),
       published()
     ]
   },
@@ -241,7 +269,7 @@ export const CONFIG = {
     label: 'Rescue cases',
     singular: 'rescue case',
     desc: 'Track reported animal and wildlife rescue cases, triage urgency, and rehabilitation status.',
-    cols: ['case_code', 'title', 'species', 'location', 'urgency', 'status', 'published'],
+    cols: ['case_code', 'title', 'urgency', 'assigned_to', 'status', 'published'],
     unreadStatus: 'reported',
     fields: [
       field('case_code', 'Case code', 'text', { hint: 'Leave blank to auto-generate (e.g. JPF-RES-...).' }),
@@ -252,11 +280,12 @@ export const CONFIG = {
       status(statusLists.rescue_cases),
       field('reported_by', 'Reported by'),
       field('reporter_phone', 'Reporter phone', 'tel'),
-      field('assigned_to', 'Assigned staff', 'relation', { collection: 'users' }),
+      field('assigned_to', 'Assigned staff', 'relation', { collection: 'rescueAssignees' }),
       field('resolved_at', 'Resolved at', 'datetime-local'),
-      summary(),
+      field('summary', 'Private case summary', 'textarea', { wide: true }),
       notes(),
-      image(),
+      field('public_area', 'Public area', 'text', { wide: true, hint: 'Use a broad area only. Omit street addresses and landmarks.' }),
+      field('public_summary', 'Public summary', 'textarea', { wide: true, hint: 'Keep names, contact information, exact locations and identifying details out of this text.' }),
       consent(),
       published()
     ]
@@ -265,7 +294,7 @@ export const CONFIG = {
     label: 'Applications',
     singular: 'application',
     desc: 'Review volunteer, member and mentor applications. Treat contact details as confidential.',
-    cols: ['name', 'role', 'program_id', 'email', 'status', 'created_at'],
+    cols: ['name', 'role', 'program_id', 'assigned_to', 'follow_up_at', 'status', 'created_at'],
     unreadStatus: 'new',
     fields: [
       ...contactFields(),
@@ -274,6 +303,7 @@ export const CONFIG = {
       field('message', 'Applicant message', 'textarea', { wide: true, readOnly: true }),
       field('consent', 'Consent recorded', 'checkbox', { readOnly: true }),
       status(statusLists.applications),
+      ...followUpFields(),
       notes()
     ],
     noCreate: true,
@@ -283,7 +313,7 @@ export const CONFIG = {
     label: 'Enquiries',
     singular: 'enquiry',
     desc: 'Review general, partnership and project messages from the public.',
-    cols: ['name', 'type', 'email', 'status', 'created_at'],
+    cols: ['name', 'type', 'priority', 'tag', 'assigned_to', 'follow_up_at', 'status', 'created_at'],
     unreadStatus: 'new',
     fields: [
       ...contactFields(),
@@ -291,6 +321,9 @@ export const CONFIG = {
       field('message', 'Message', 'textarea', { wide: true, readOnly: true }),
       field('consent', 'Consent recorded', 'checkbox', { readOnly: true }),
       status(statusLists.enquiries),
+        field('priority', 'Priority', 'select', { values: ['low','normal','high','urgent'], default:'normal' }),
+        field('tag', 'Internal tag', 'text', { hint: 'Optional short label, e.g. CSR or partnership.' }),
+      ...followUpFields(),
       notes()
     ],
     noCreate: true,
@@ -314,8 +347,8 @@ export const CONFIG = {
   donations: {
     label: 'Offline donation records',
     singular: 'offline donation record',
-    desc: 'Record or reconcile donations received through approved offline processes. Generate 80G receipts only for verified or completed records.',
-    cols: ['name', 'amount', 'currency', 'status', 'receipt_number', 'reference', 'created_at'],
+    desc: 'Record offline donations and review them against approved payment evidence.',
+    cols: ['name', 'amount', 'status', 'payment_mode', 'reference', 'created_at'],
     fields: [
       field('name', 'Donor name', 'text', { required: true }),
       field('email', 'Donor email', 'email'),
@@ -323,19 +356,21 @@ export const CONFIG = {
       field('currency', 'Currency', 'select', { values: ['INR'], default: 'INR', required: true }),
       field('status', 'Reconciliation status', 'select', {
         values: statusLists.donations,
+        optionLabels: donationStatusLabels,
         default: 'pending',
+        hint: 'Use Recorded while evidence is pending. Choose Verified after you match the amount and transaction reference to the approved evidence.',
         required: true
       }),
       field('reference', 'Unique offline transaction reference', 'text', { required: true }),
       field('campaign_id', 'Campaign', 'relation', { collection: 'campaigns' }),
-      field('receipt_number', '80G Receipt number', 'text', { hint: 'Optional. Auto-formatted if left blank when printing receipt.' }),
+      field('receipt_number', 'Receipt number', 'text', { hint: 'Sequential 80G-ready receipt reference (e.g. JPF-2026-0001).' }),
       field('fy_year', 'Financial year', 'text', { hint: 'e.g. 2025-26' }),
       field('payment_mode', 'Payment mode', 'text', { hint: 'e.g. NEFT, UPI, Cheque, Cash' }),
-      field('donor_pan', 'Donor PAN', 'text'),
-      field('donor_address', 'Donor address', 'textarea', { wide: true }),
+      field('donor_pan', 'Donor PAN', 'text', { hint: 'Optional 10-character PAN for 80G records.' }),
+      field('donor_address', 'Donor address', 'text', { wide: true, hint: 'Optional address for receipt records.' }),
       field('notes', 'Verification / reconciliation notes', 'textarea', {
         wide: true,
-        hint: 'Required for verified, completed and refunded records. Do not include card, account or sensitive payment details.'
+        hint: 'Required for verified, completed and refunded records. Record what you checked and keep sensitive payment details out of notes.'
       })
     ],
     noExport: false
@@ -373,11 +408,26 @@ export const CONFIG = {
 };
 
 export const groupNav = [
-  ['Workspace', ['overview']],
-  ['Content', ['programs', 'projects', 'campaigns', 'events', 'media', 'stories', 'metrics', 'documents', 'team', 'policies']],
-  ['Operations', ['rescue_cases', 'applications', 'enquiries', 'registrations', 'donations']],
-  ['Administration', ['users', 'audit', 'settings']]
+  ['Workspace', ['overview', 'operations-analytics', 'metrics', 'documents']],
+  ['Website', ['cms', 'programs', 'projects', 'events', 'media']],
+  ['Operations', ['applications', 'donations', 'enquiries']],
+  ['Administration', ['users', 'settings', 'assistants']]
 ];
+export const nestedNav = {
+  documents: ['operations-report'],
+  cms: ['stories', 'team', 'policies'],
+  projects: ['projects-workspace','campaigns'],
+  events: ['event-workspace','featured-event', 'registrations'],
+  applications: ['volunteer-workspace'],
+  enquiries: ['rescue_cases'],
+  users: ['audit']
+};
+export const navTitles = {
+  overview: 'Dashboard', 'operations-analytics': 'Operations analytics', metrics: 'Impact metrics', documents: 'Reports', 'operations-report': 'Operations summary',
+  cms: 'Website CMS', media: 'Media library', applications: 'Volunteers',
+  donations: 'Donations', users: 'Staff management', settings: 'Settings',
+  assistants: 'AI assistants', 'featured-event': 'Homepage event', 'projects-workspace': 'Progress & milestones', 'volunteer-workspace': 'Profiles & attendance', 'event-workspace': 'Calendar & check-in'
+};
 
 export const settingsFields = [
   field('name', 'Foundation name', 'text', { required: true }),
